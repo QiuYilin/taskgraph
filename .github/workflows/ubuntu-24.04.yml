@@ -1,4 +1,4 @@
-name: vcpkg-ubuntu-22.04
+name: vcpkg-ubuntu-24.04
 
 on:
   push:
@@ -16,13 +16,13 @@ jobs:
 
       matrix:
         config:
-        - os: ubuntu-22.04
+        - os: ubuntu-24.04
           vcpkg_triplet: x64-linux
 
     steps:
     - uses: actions/checkout@v4 
     - name: install system packages
-      if: matrix.config.os == 'ubuntu-22.04'
+      if: matrix.config.os == 'ubuntu-24.04'
       run: |
           sudo apt-get update
           sudo apt-get install -y autoconf autoconf-archive automake libtool \
