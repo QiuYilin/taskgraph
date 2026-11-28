@@ -110,4 +110,4 @@ jobs:
           git commit -m "按手动任务修改工作流"
           git push "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/agent/workflow-${{ github.run_id }}"
           gh pr create --base "${{ github.event.repository.default_branch }}" --head "agent/workflow-${{ github.run_id }}" \
-            --title "按手动任务修改工作流" --body "由 Actions 的 Run workflow 触发。"
+            --title "按手动任务修改工作流" --body "由 Actions 的 Run workflow 触发。Closes #25"
