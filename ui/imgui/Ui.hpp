@@ -12,11 +12,14 @@
 #include "PortRow.hpp"
 #include "ThemeStyle.hpp"
 #include "UiBase.hpp"
+#include "UiScale.hpp"
+#include "HelloImGuiThemeAdapter.hpp"
 #include "UiSession.hpp"
 #include "UiWidgets.hpp"
 #include "Undo.hpp"
 #include "FloatingWindows.hpp"
 #include "DockTab.hpp"
+#include "WorkbenchDockingModel.hpp"
 #include "WorkbenchEdits.hpp"
 #include "WorkbenchFocus.hpp"
 #include "WorkbenchParts.hpp"
@@ -95,6 +98,10 @@ constexpr const char* kPickNodeKindEmptyLabel = "No matching kinds";
 constexpr std::size_t kPickNodeKindFilterMinCapacity = 64;
 // 编辑区工具栏：画布端口标签在功能名与类型名之间切换（英文，避缺字）。
 constexpr const char* kShowTypeNamesActionLabel = "Show Type Names";
+
+// 停靠页签栏右侧的最大化/还原按钮；定义在 WorkbenchDocking.hpp。
+static bool DrawDockTabAction(const char* overlay_id, const char* window_name,
+                              bool maximized, const char* tooltip);
 
 
 /** \brief 撤销命令落到 ImGui 前端：core 写图，再同步画布的落位与选中。
@@ -365,26 +372,54 @@ class Ui : public UiBase<Ui> {
         };
   }
 
-  // 运行中切到内置主题；立即生效并写入会话。
+  // 运行中切到内置主题；立即生效并交给 Hello ImGui 记住。
   void SetTheme(const std::string& id) {
-    const Theme* theme = ::FindTheme(id);
-    // 未知主题 id 不改当前主题。
-    if (theme == nullptr) {
+    // ImGui 前端只开放 Dark / Light 两套 Hello ImGui 主题。
+    if (!hello_theme::IsKnownThemeId(id)) {
       return;
     }
-    ApplyWorkbenchTheme(*theme);
-    // 只有选择变了才写会话，避免每帧保存。
-    if (_session.theme_id != theme->id) {
-      _session.theme_id = theme->id;
-      _session.save();
+    RunnerParams().imGuiWindowParams.tweakedTheme.Theme =
+        hello_theme::ThemeOfId(id);
+    // Run 之前只记选择，真正应用在 Hello ImGui 初始化时。
+    if (ImGui::GetCurrentContext() != nullptr) {
+      ImGuiStyle& style = ImGui::GetStyle();
+      // Hello ImGui 的 Dark/Light 主题函数是在当前样式上只换颜色，metrics 原样保留。
+      // 运行中切主题不要再 ApplyThemeMetrics / ScaleAllSizes，否则没被重置的
+      // metrics（WindowMinSize 等）会每次切换都再乘一遍 DPI，活动栏会被挤坏。
+      const float font_scale = style.FontScaleDpi > 0.0f ? style.FontScaleDpi : 1.0f;
+      const float font_size_base = style.FontSizeBase;
+      ImGuiTheme::ApplyTweakedTheme(
+          RunnerParams().imGuiWindowParams.tweakedTheme);
+      style.FontScaleDpi = font_scale;
+      style.FontSizeBase = font_size_base;
+      // 多视口时窗口圆角和背景要去掉，避免浮窗黑边。
+      if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
+        style.WindowRounding = 0.0f;
+        style.Colors[ImGuiCol_WindowBg].w = 1.0f;
+      }
+      _active_theme_id = id;
+      hello_theme::ActivateThemeFromStyle(_active_theme_id, style);
+      RunnerParams().imGuiWindowParams.backgroundColor =
+          ToImVec4(theme_detail::CurrentTokens().editor_background);
+      // 画布样式立即刷新，切主题时编辑区颜色和其它区域同帧生效。
+      // 从菜单切时编辑区没有焦点，选中环先用非 focus 色，下一帧按真实焦点校正。
+      if (_editor != nullptr) {
+        ax::NodeEditor::EditorContext* const previous =
+            ax::NodeEditor::GetCurrentEditor();
+        ax::NodeEditor::SetCurrentEditor(_editor);
+        ApplyFlowCanvasTheme(ax::NodeEditor::GetStyle(), false);
+        ax::NodeEditor::SetCurrentEditor(previous);
+      }
+    } else {
+      _active_theme_id = id;
     }
   }
 
   const std::vector<Theme>& AvailableThemes() const {
-    return ::AvailableThemes();
+    return hello_theme::AvailableThemes();
   }
 
-  const std::string& ActiveThemeId() const { return ::CurrentThemeId(); }
+  const std::string& ActiveThemeId() const { return _active_theme_id; }
 
   WorkbenchParts& workbench() { return _parts; }
 
@@ -404,8 +439,9 @@ class Ui : public UiBase<Ui> {
   }
 
   void SetActivityBarVisible(bool visible) {
+    // 活动栏只改停靠宿主边距；大小每帧重算，不必重建停靠树。
+    // 若以后活动栏宽度可配置或会影响窗口集合，这里要重新标记停靠 dirty。
     _parts.activity_bar_visible = visible;
-    _workbench_layout_dirty = true;
   }
 
   void SetPrimarySideBarVisible(bool visible) {
@@ -416,6 +452,13 @@ class Ui : public UiBase<Ui> {
     _parts.primary_sidebar_visible = visible;
     ClearMaximizedView();
     _workbench_layout_dirty = true;
+    _dockable_windows_dirty = true;
+    // 重新显示时聚焦主侧栏；隐藏时清掉指向它的待聚焦标签。
+    if (visible) {
+      _pending_focus_dockable = kProjectWindowLabel;
+    } else if (_pending_focus_dockable == kProjectWindowLabel) {
+      _pending_focus_dockable.clear();
+    }
   }
 
   void SetSecondarySideBarVisible(bool visible) {
@@ -426,6 +469,13 @@ class Ui : public UiBase<Ui> {
     _parts.secondary_sidebar_visible = visible;
     ClearMaximizedView();
     _workbench_layout_dirty = true;
+    _dockable_windows_dirty = true;
+    // 重新显示时聚焦属性；隐藏时清掉指向它的待聚焦标签。
+    if (visible) {
+      _pending_focus_dockable = kPropertiesWindowLabel;
+    } else if (_pending_focus_dockable == kPropertiesWindowLabel) {
+      _pending_focus_dockable.clear();
+    }
   }
 
   void SetPanelVisible(bool visible) {
@@ -436,6 +486,13 @@ class Ui : public UiBase<Ui> {
     _parts.panel_visible = visible;
     ClearMaximizedView();
     _workbench_layout_dirty = true;
+    _dockable_windows_dirty = true;
+    // 重新显示时聚焦面板，Output 优先；隐藏时清掉面板的待聚焦标签。
+    if (visible) {
+      _pending_focus_dockable = PrimaryPanelWindowLabel();
+    } else {
+      ClearPendingPanelFocus();
+    }
   }
 
   // 最大化/还原某个视图：两个视图共用同一块区域。
@@ -445,6 +502,7 @@ class Ui : public UiBase<Ui> {
     }
     _maximized_view = view;
     _workbench_layout_dirty = true;
+    _dockable_windows_dirty = true;
   }
 
   // 退出最大化，回到常规停靠。
@@ -454,6 +512,20 @@ class Ui : public UiBase<Ui> {
     }
     _maximized_view = MaximizedView::None;
     _workbench_layout_dirty = true;
+    _dockable_windows_dirty = true;
+  }
+
+  // 恢复默认比例、清最大化并重新停靠；不改各区域可见性。
+  void ResetWorkbenchLayout() {
+    _primary_sidebar_ratio = 0.0f;
+    _secondary_sidebar_ratio = 0.0f;
+    _panel_height_ratio = 0.0f;
+    // 标记本次重建不要用当前布局覆盖掉刚清掉的比例。
+    _reset_split_ratios = true;
+    ClearMaximizedView();
+    _workbench_layout_dirty = true;
+    _dockable_windows_dirty = true;
+    _pending_focus_dockable.clear();
   }
 
   // 页签栏和浮动标题栏共用：在布局最大化和还原之间切换。
@@ -478,11 +550,13 @@ class Ui : public UiBase<Ui> {
       // 同 id 覆盖，避免停靠节点里出现两个同名视图。
       if (existing.id == view.id) {
         existing = std::move(view);
+        _dockable_windows_dirty = true;
         _workbench_layout_dirty = true;
         return;
       }
     }
     _parts.panel_views.push_back(std::move(view));
+    _dockable_windows_dirty = true;
     _workbench_layout_dirty = true;
   }
 
@@ -638,6 +712,8 @@ class Ui : public UiBase<Ui> {
     AddCommand({"editor.showTypeNames", "Show Type Names", "View", "", {},
                 [this] { return _show_port_type_names; },
                 [this] { _show_port_type_names = !_show_port_type_names; }});
+    AddCommand({"view.resetLayout", "Reset Layout", "View", "", {}, {},
+                [this] { ResetWorkbenchLayout(); }});
     AddCommand({kShowExplorerCommand, kExplorerActivityTooltip, "View", "", {},
                 {}, [this] {
                   _focus.ShowPrimarySideBar(PrimarySideBarView::Explorer);
@@ -704,13 +780,8 @@ class Ui : public UiBase<Ui> {
     AddPanelView(std::move(output));
   }
 
-  ~Ui() {
-    PersistSession();
-    if (_editor != nullptr) {
-      ax::NodeEditor::DestroyEditor(_editor);
-      _editor = nullptr;
-    }
-  }
+  // 退出清理放在 BeforeExit：那时 ImGui 上下文和 GL 上下文都还在。
+  ~Ui() = default;
 
   void StartUp() {
     tg::initLog();
@@ -719,12 +790,7 @@ class Ui : public UiBase<Ui> {
     ApplyViewWindowSessionState();
     _monitor.Restore(_parts.monitor_views, _session);
     _monitor_windows = {};
-    // session 里记了主题就恢复；未知 id 保持 UiBase 已应用的默认主题。
-    if (!_session.theme_id.empty()) {
-      if (const Theme* theme = ::FindTheme(_session.theme_id)) {
-        ApplyWorkbenchTheme(*theme);
-      }
-    }
+    // 主题由 Hello ImGui 从 ini 恢复，不再读 session.theme_id。
     TryRestoreOrShowWelcome();
   }
 
@@ -787,7 +853,7 @@ class Ui : public UiBase<Ui> {
     if (view.toolbar_actions.empty()) {
       return;
     }
-    const float ui_scale = ImGui::GetStyle().FontScaleMain;
+    const float ui_scale = UiScale();
     const float size = kViewActionSizeEpx * ui_scale;
     const float gap = 2.0f * ui_scale;
     const float total_width =
@@ -855,7 +921,7 @@ class Ui : public UiBase<Ui> {
     _session.log_categories = applied.categories;
   }
 
-  void ShowPanels();
+  void ShowPanelView(const std::string& panel_id);
 
   static ImVec4 LogLevelColor(tg::LogLevel level);
 
@@ -873,9 +939,15 @@ class Ui : public UiBase<Ui> {
   void ShowSearchSideBar(
       const std::vector<std::shared_ptr<tg::Graph>>& graphs);
 
+  // ShowGui：处理运行结果、页签和选中，画标题栏、活动栏和模态。
+  // 主侧栏、编辑区、辅助侧栏和面板由各自的 dockable 回调画。
   void Update() {
     // 收回已经结束的图。没结束的留在 worker 上，这一帧继续画。
     _controller.pollRuns();
+    // 没有图在跑时才允许 Hello ImGui 降帧；pollRuns 必须每帧调用。
+    // 以后画布/Monitor 若有持续动画，要把“仍需动画”并入同一个判断。
+    RunnerParams().fpsIdling.enableIdling = !_controller.hasRunningGraph();
+    ApplyWorkbenchDockNodeFlags();
     const auto& graphs = _controller.getGraphs();
     // 图可能被删空或变短，先把选中下标夹回有效范围，后面取图才不会越界。
     if (!graphs.empty()) {
@@ -883,64 +955,90 @@ class Ui : public UiBase<Ui> {
                                   static_cast<int>(graphs.size()) - 1);
     }
     PruneOpenEditors();
-    std::shared_ptr<tg::Node> selected_node;
-    // 选中地址还在当前图里才用，节点删掉后不再写悬空指针。
-    if (!graphs.empty() && _focus.selected_node() != nullptr) {
-      for (const auto& node : graphs[_focus.selected_graph_index()]->getNodes()) {
-        // 地址相同就是画布上点中的那个节点。
-        if (node.get() == _focus.selected_node()) {
-          selected_node = node;
-          break;
-        }
+    _frame_selected_node = ResolveSelectedNode();
+    _frame_explorer_focused = false;
+
+    ShowWindowTitleBar(graphs);
+    ShowProjectPathDialog();
+    ShowActivityBar(ToImVec2(_frame_chrome.activity_pos),
+                    ToImVec2(_frame_chrome.activity_size));
+  }
+
+  // 停靠窗口之后：浮动窗口、Monitor、状态栏和窗口 chrome。
+  void PostRender() {
+    const auto& graphs = _controller.getGraphs();
+    if (!graphs.empty()) {
+      _focus.selected_graph_index() = std::clamp(_focus.selected_graph_index(), 0,
+                                  static_cast<int>(graphs.size()) - 1);
+    }
+    HandleExplorerShortcuts(graphs);
+
+    // 页签栏右侧的最大化/还原按钮，盖在原生停靠页签上。
+    if (_parts.secondary_sidebar_visible &&
+        _maximized_view != MaximizedView::Output) {
+      const bool properties_maximized =
+          _maximized_view == MaximizedView::Properties;
+      if (DrawDockTabAction(
+              "##PropertiesTabAction", kPropertiesWindowLabel,
+              properties_maximized,
+              properties_maximized ? kPropertiesRestoreTooltip
+                                   : kPropertiesMaximizeTooltip)) {
+        ToggleMaximizedPanel(MaximizedView::Properties);
+      }
+    }
+    if (_parts.panel_visible && _maximized_view != MaximizedView::Properties) {
+      const bool output_maximized = _maximized_view == MaximizedView::Output;
+      if (DrawDockTabAction("##OutputTabAction", kOutputWindowName,
+                            output_maximized,
+                            output_maximized ? kOutputRestoreTooltip
+                                             : kOutputMaximizeTooltip)) {
+        ToggleMaximizedPanel(MaximizedView::Output);
       }
     }
 
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    ShowWindowTitleBar(graphs);
-    ShowProjectPathDialog();
-    const float ui_scale = ImGui::GetStyle().FontScaleMain;
-    const float title_bar_height = kTitleBarHeightEpx * ui_scale;
-    // 状态栏隐藏时不占高度，编辑区和面板往下长满。
-    const float status_bar_height =
-        _parts.status_bar_visible ? kStatusBarHeightEpx * ui_scale : 0.0f;
-    const float activity_width = kActivityBarWidthEpx * ui_scale;
-    const WorkbenchChrome chrome = LayoutWorkbenchChrome(
-        ToVec2(viewport->WorkPos), ToVec2(viewport->WorkSize), title_bar_height,
-        status_bar_height, activity_width, _parts.activity_bar_visible);
-    ShowDockHost(viewport, chrome);
+    // Begin / End：独立视图窗口。默认浮动，可拖进主停靠区。
+    ShowFloatingWindows(_parts.view_windows);
+    // Begin / End：每个 Monitor 实例一个独立窗口。
+    MonitorWindowsHost monitor_host{_controller, _monitor,
+                                    _parts.monitor_views, SelectedNode(),
+                                    MonitorFirstUseArea(_frame_chrome)};
+    ApplyMonitorWorkspaceActions(
+        ShowMonitorWindows(_monitor_windows, monitor_host));
 
-    ShowActivityBar(ToImVec2(chrome.activity_pos),
-                    ToImVec2(chrome.activity_size));
+    ShowStatusBar(viewport, _frame_chrome, _frame_ui_scale, graphs,
+                  _frame_selected_node);
+    // 撤销/重做每帧末尾统一处理一次，覆盖主侧栏与画布（图 + 节点统一排序）。
+    HandleGlobalUndoRedoShortcuts();
+    HandleUndecoratedWindowChrome();
+  }
 
-    bool explorer_focused = false;
-    ShowPrimarySideBar(graphs, selected_node, explorer_focused);
-
-    ShowEditorArea();
-
-    // 画布读完选中后，再按最终节点找属性，侧栏点的节点不会被画布清掉。
-    if (_focus.selected_node() != nullptr &&
-        (selected_node == nullptr ||
-         selected_node.get() != _focus.selected_node()) &&
-        !graphs.empty()) {
-      selected_node.reset();
-      for (const auto& node : graphs[_focus.selected_graph_index()]->getNodes()) {
-        // 地址相同就是当前要显示属性的节点。
-        if (node.get() == _focus.selected_node()) {
-          selected_node = node;
-          break;
-        }
+  // 当前选中地址还在当前图里才返回它；节点删掉后不再写悬空指针。
+  std::shared_ptr<tg::Node> ResolveSelectedNode() const {
+    const auto& graphs = _controller.getGraphs();
+    if (graphs.empty() || _focus.selected_node() == nullptr) {
+      return nullptr;
+    }
+    const int index = std::clamp(_focus.selected_graph_index(), 0,
+                                 static_cast<int>(graphs.size()) - 1);
+    for (const auto& node : graphs[index]->getNodes()) {
+      // 地址相同就是当前要显示的节点。
+      if (node.get() == _focus.selected_node()) {
+        return node;
       }
     }
+    return nullptr;
+  }
 
-    ShowSecondarySideBar(graphs, selected_node);
-
-    // 主侧栏有焦点、且不在改文本时：F2 改名，Delete/Backspace 删除，
-    // Ctrl+C/X/V 剪贴板（节点与图按选中项区分，与右键菜单一致）。
-    // 编辑区里的 Delete 留给画布，不能在这里删图。
+  // 主侧栏有焦点、且不在改文本时：F2 改名，Delete/Backspace 删除，
+  // Ctrl+C/X/V 剪贴板（节点与图按选中项区分，与右键菜单一致）。
+  // 编辑区里的 Delete 留给画布，不能在这里删图。
+  void HandleExplorerShortcuts(
+      const std::vector<std::shared_ptr<tg::Graph>>& graphs) {
     const ImGuiIO& explorer_io = ImGui::GetIO();
     const bool clipboard_modifier = explorer_io.KeyCtrl || explorer_io.KeySuper;
     const ExplorerShortcutInput explorer_keys{
-        explorer_focused,
+        _frame_explorer_focused,
         explorer_io.WantTextInput,
         ImGui::IsKeyPressed(ImGuiKey_F2),
         ImGui::IsKeyPressed(ImGuiKey_Delete) ||
@@ -959,7 +1057,7 @@ class Ui : public UiBase<Ui> {
         BeginRenameGraph(graphs[_focus.selected_graph_index()]);
         break;
       case ExplorerShortcutAction::DeleteNode:
-        RemoveSelectedNode(&selected_node);
+        RemoveSelectedNode(&_frame_selected_node);
         break;
       case ExplorerShortcutAction::DeleteGraph:
         DeleteGraphFromUi(graphs[_focus.selected_graph_index()]);
@@ -982,24 +1080,82 @@ class Ui : public UiBase<Ui> {
       case ExplorerShortcutAction::None:
         break;
     }
+  }
 
-    // Begin / End：面板视图。默认只有 Output，多注册即多个停靠页签；面板可见时才画。
-    if (_parts.panel_visible) {
-      ShowPanels();
+  // dockable 回调：主侧栏。
+  void DrawPrimarySideBarDockable() {
+    const auto& graphs = _controller.getGraphs();
+    ShowPrimarySideBar(graphs, _frame_selected_node, _frame_explorer_focused);
+  }
+
+  // dockable 回调：编辑区。画布可能改选中，画完再按最终节点找属性。
+  void DrawEditorDockable() {
+    ShowEditorArea();
+    const auto& graphs = _controller.getGraphs();
+    // 画布读完选中后，再按最终节点找属性，侧栏点的节点不会被画布清掉。
+    if (_focus.selected_node() != nullptr &&
+        (_frame_selected_node == nullptr ||
+         _frame_selected_node.get() != _focus.selected_node()) &&
+        !graphs.empty()) {
+      _frame_selected_node = ResolveSelectedNode();
     }
-    // Begin / End：独立视图窗口。默认浮动，可拖进主停靠区。
-    ShowFloatingWindows(_parts.view_windows);
-    // Begin / End：每个 Monitor 实例一个独立窗口。
-    MonitorWindowsHost monitor_host{_controller, _monitor,
-                                    _parts.monitor_views, SelectedNode(),
-                                    MonitorFirstUseArea(chrome)};
-    ApplyMonitorWorkspaceActions(
-        ShowMonitorWindows(_monitor_windows, monitor_host));
+  }
 
-    ShowStatusBar(viewport, chrome, ui_scale, graphs, selected_node);
-    // 撤销/重做每帧末尾统一处理一次，覆盖主侧栏与画布（图 + 节点统一排序）。
-    HandleGlobalUndoRedoShortcuts();
-    HandleUndecoratedWindowChrome();
+  // dockable 回调：辅助侧栏。
+  void DrawSecondarySideBarDockable() {
+    const auto& graphs = _controller.getGraphs();
+    ShowSecondarySideBar(graphs, _frame_selected_node);
+  }
+
+  // Hello ImGui 启动参数和回调；构造完成后由 UiBase::Run 调用。
+  void ConfigureRunner(HelloImGui::RunnerParams& params) {
+    // 停靠布局每次启动按 12 栏重建；声明式模型在 PostNewFrame 里准备。
+    params.dockingParams.layoutCondition =
+        HelloImGui::DockingLayoutCondition::ApplicationStart;
+    params.dockingParams.mainDockSpaceNodeFlags = ImGuiDockNodeFlags_None;
+
+    params.callbacks.SetupImGuiConfig = [] {
+      ImGuiIO& io = ImGui::GetIO();
+      io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+      io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+      io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
+      io.ConfigDpiScaleViewports = true;
+    };
+    params.callbacks.SetupImGuiStyle = [this] {
+      ImGuiStyle& style = ImGui::GetStyle();
+      // ApplyTweakedTheme 在 DPI 设置之后运行，会重置 FontScaleDpi，这里补回来。
+      const float dpi = HelloImGui::GetDpiAwareParams()->dpiWindowSizeFactor;
+      style.FontScaleDpi = dpi > 0.0f ? dpi : 1.0f;
+      // 保持旧版 14px 字号基准；DPI 倍率交给 Hello ImGui 的 ScaleAllSizes。
+      style.FontSizeBase = kBodyFontSizeEpx;
+      // 多视口时窗口圆角和背景要去掉，避免浮窗黑边。
+      if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
+        style.WindowRounding = 0.0f;
+        style.Colors[ImGuiCol_WindowBg].w = 1.0f;
+      }
+      theme_detail::ApplyThemeMetrics(style);
+      const ImGuiTheme::ImGuiTheme_ applied =
+          RunnerParams().imGuiWindowParams.tweakedTheme.Theme;
+      _active_theme_id = hello_theme::IdOfTheme(applied);
+      hello_theme::ActivateThemeFromStyle(_active_theme_id, style);
+      RunnerParams().imGuiWindowParams.backgroundColor =
+          ToImVec4(theme_detail::CurrentTokens().editor_background);
+    };
+    params.callbacks.PostInit = [this] {
+      CoverWorkArea();
+      StartUp();
+    };
+    // 停靠重建必须在 ProvideWindowOrDock 之前，才能和 DockSpace 同一帧生效。
+    params.callbacks.PostNewFrame = [this] { PrepareWorkbenchLayout(); };
+    params.callbacks.ShowGui = [this] { Update(); };
+    params.callbacks.PostRenderDockableWindows = [this] { PostRender(); };
+    params.callbacks.BeforeExit = [this] {
+      PersistSession();
+      if (_editor != nullptr) {
+        ax::NodeEditor::DestroyEditor(_editor);
+        _editor = nullptr;
+      }
+    };
   }
 
   void ShowWindowTitleBar(
@@ -1023,7 +1179,7 @@ class Ui : public UiBase<Ui> {
     int window_w = 0;
     int window_h = 0;
     glfwGetWindowSize(window, &window_w, &window_h);
-    const float border = kUndecoratedResizeBorderEpx * ImGui::GetStyle().FontScaleMain;
+    const float border = kUndecoratedResizeBorderEpx * UiScale();
     const float cursor_xf = static_cast<float>(cursor_x);
     const float cursor_yf = static_cast<float>(cursor_y);
     // 正在拖窗口时让抓取点跟着光标，不在这一帧再开缩放。
@@ -1893,18 +2049,16 @@ class Ui : public UiBase<Ui> {
 
   void ShowFlowCanvas();
 
-  // 鼠标按键。ImGui 的 GLFW 后端会先收到事件，这里目前不处理。
-  static void MouseButtonCallback(GLFWwindow*, int, int, int) {}
-
-  // 光标移动。ImGui 的 GLFW 后端会先收到事件，这里目前不处理。
-  static void CursorPosCallback(GLFWwindow*, double, double) {}
-
-  // 键盘。ImGui 的 GLFW 后端会先收到事件，这里目前不处理。
-  static void KeyCallback(GLFWwindow*, int, int, int, int) {}
-
  private:
-  void ShowDockHost(const ImGuiViewport* viewport,
-                    const WorkbenchChrome& chrome);
+  void PrepareWorkbenchLayout();
+  void EnsureDockedRegionsStillDocked();
+  WorkbenchDockingState CurrentWorkbenchDockingState() const;
+  void RebuildDockableWindows();
+  void ApplyWorkbenchDockNodeFlags();
+  bool MaybeFocusDockable(const std::string& label);
+  void FinishFocusDockable(bool requested, const std::string& label);
+  std::string PrimaryPanelWindowLabel() const;
+  void ClearPendingPanelFocus();
   void ShowPrimarySideBar(
       const std::vector<std::shared_ptr<tg::Graph>>& graphs,
       std::shared_ptr<tg::Node>& selected_node, bool& explorer_focused);
@@ -2704,7 +2858,23 @@ class Ui : public UiBase<Ui> {
   UiSession _session;
   WorkbenchParts _parts;
   MonitorWorkspace _monitor;
+  // Hello ImGui 前端只开放 Dark / Light 两套主题。
+  std::string _active_theme_id = hello_theme::kDarkThemeId;
+  // 本帧 dockable 窗口读到的工作台状态。
+  std::shared_ptr<tg::Node> _frame_selected_node;
+  bool _frame_explorer_focused = false;
+  WorkbenchChrome _frame_chrome;
+  float _frame_ui_scale = 1.0f;
+  bool _dockable_windows_dirty = false;
   bool _workbench_layout_dirty = false;
+  // 强制下一次重建执行 layoutReset，即使声明式配置看起来没变（例如窗口被拖成浮动）。
+  bool _force_layout_reset = false;
+  // Reset Layout 后让重建使用 0 比例回退到默认值，不用当前布局覆盖。
+  bool _reset_split_ratios = false;
+  // 距上次停靠重建的帧数；布局未落定前不做“被拖成浮动”检查。
+  int _frames_since_layout_reset = 0;
+  // 重建后要聚焦的停靠窗口 label；空表示没有待聚焦目标。
+  std::string _pending_focus_dockable;
   MaximizedView _maximized_view = MaximizedView::None;
   float _primary_sidebar_ratio = 0.0f;
   float _secondary_sidebar_ratio = 0.0f;
@@ -2738,7 +2908,7 @@ class Ui : public UiBase<Ui> {
 
 // 分区绘制。类定义之后包含，调用方仍只包含本文件。
 #include "TitleBar.hpp"
-#include "DockHost.hpp"
+#include "WorkbenchDocking.hpp"
 #include "PickNodeKind.hpp"
 #include "PrimarySideBar.hpp"
 #include "EditorArea.hpp"

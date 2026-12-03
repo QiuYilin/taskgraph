@@ -1,5 +1,6 @@
 #pragma once
 
+#include "UiScale.hpp"
 #include "UiWidgets.hpp"
 #include "WorkbenchParts.hpp"
 
@@ -15,7 +16,7 @@ inline constexpr float kFloatingWindowMinExtentEpx = 1.0f;
 // 每个注册窗口一次 Begin/End。DockID 0 表示初次浮动，关闭和拖动交给 ImGui。
 inline void ShowFloatingWindows(std::vector<ViewWindow>& windows) {
   const ImGuiViewport* viewport = ImGui::GetMainViewport();
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   const float margin = kFloatingWindowMarginEpx * ui_scale;
   const float default_width =
       (std::min)(kFloatingWindowDefaultWidthEpx * ui_scale,

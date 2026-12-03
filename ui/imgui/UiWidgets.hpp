@@ -2,6 +2,7 @@
 
 #include "Theme.hpp"
 #include "ThemeStyle.hpp"
+#include "UiScale.hpp"
 
 #include <imgui.h>
 
@@ -70,7 +71,7 @@ class ScopedStyle {
 // 文字动作：标题栏、菜单、Output/Monitor 工具栏共用；占满当前 FrameHeight 并垂直居中。
 inline bool TextAction(const char* label, const WidgetMetrics& metrics,
                        bool active = false, const char* tooltip = nullptr) {
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   const bool fixed_width = metrics.width_epx > 0.0f;
   const float width =
       fixed_width
@@ -113,7 +114,7 @@ enum class ButtonKind : unsigned char { Secondary, Primary };
 // width_epx 为 0 时按文字宽；height_ratio 为 0 时用当前 FrameHeight，和同排输入框对齐。
 inline bool Button(const char* label, ButtonKind kind = ButtonKind::Secondary,
                    float width_epx = 0.0f, float height_ratio = 0.0f) {
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   const theme_detail::ThemeTokens& tokens = theme_detail::CurrentTokens();
   const bool primary = kind == ButtonKind::Primary;
   const Color& background =
@@ -149,7 +150,7 @@ inline bool Button(const char* label, ButtonKind kind = ButtonKind::Secondary,
 
 // 统一紧凑复选框：Output、Properties bool、Categories popup 共用。
 inline float CheckboxWidth(const char* label, const WidgetMetrics& metrics) {
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   const float box_size = metrics.height_ratio * kBodyFontSizeEpx * ui_scale;
   const bool has_label = label[0] != '\0';
   const float text_width = has_label ? ImGui::CalcTextSize(label).x : 0.0f;
@@ -159,7 +160,7 @@ inline float CheckboxWidth(const char* label, const WidgetMetrics& metrics) {
 
 inline bool Checkbox(const char* id, const char* label, bool* value,
                      const WidgetMetrics& metrics) {
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   const float box_size = metrics.height_ratio * kBodyFontSizeEpx * ui_scale;
   const float label_gap = kOutputCheckboxLabelGapEpx * ui_scale;
   const bool has_label = label[0] != '\0';
@@ -404,7 +405,7 @@ inline void EndThemedCombo(const ThemedComboState& state) {
   if (state.open) {
     ImGui::EndCombo();
   }
-  DrawThemedComboChevron(state, ImGui::GetStyle().FontScaleMain);
+  DrawThemedComboChevron(state, UiScale());
 }
 
 // 属性字符串变长时，把输入缓冲扩到这份字符串上。
@@ -439,7 +440,7 @@ inline bool FilterInput(const char* id, const char* hint,
   const std::size_t buffer_size =
       state.buffer->capacity() + kTextTerminatorSize;
   const ImGuiStyle& style = ImGui::GetStyle();
-  const float ui_scale = style.FontScaleMain;
+  const float ui_scale = UiScale();
   const float target_height =
       metrics.height_ratio * kBodyFontSizeEpx * ui_scale;
   const float padding_y =
@@ -479,7 +480,7 @@ inline void ShowQuickPick(const QuickPickSpec& spec) {
   }
   ScopedStyle style(PushQuickPickStyle, PopQuickPickStyle);
   ImGui::SetNextWindowSizeConstraints(
-      ImVec2(spec.min_width_epx * ImGui::GetStyle().FontScaleMain, 0.0f),
+      ImVec2(spec.min_width_epx * UiScale(), 0.0f),
       ImVec2(FLT_MAX, FLT_MAX));
   if (!ImGui::BeginPopup(spec.popup_id)) {
     return;

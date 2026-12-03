@@ -1,5 +1,7 @@
 #pragma once
 
+#include "UiScale.hpp"
+
 // 编辑区画布上的端口行：类型下拉、类型 chip 和引脚标签。
 #include "PortPin.hpp"
 
@@ -49,7 +51,7 @@ static bool DrawPortTypeSelector(const tg::Node::Port& port,
           : port.data_type.name.c_str();
 
   const ImGuiStyle& style = ImGui::GetStyle();
-  const float ui_scale = style.FontScaleMain;
+  const float ui_scale = UiScale();
   const float pad_x = kPortTypeSelectorPaddingEpx * ui_scale;
   const float chevron_width = kPortTypeChevronWidthEpx * ui_scale;
   const ImVec2 text_size = ImGui::CalcTextSize(preview);

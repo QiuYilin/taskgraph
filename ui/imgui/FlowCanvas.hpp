@@ -1,5 +1,7 @@
 #pragma once
 
+#include "UiScale.hpp"
+
 // 编辑区画布：节点、引脚、连线和画布菜单。
 
 inline void Ui::ShowFlowCanvas() {
@@ -128,7 +130,7 @@ inline void Ui::ShowFlowCanvas() {
             node->typeId().c_str(),
             ax::NodeEditor::CanvasToScreen(ImGui::GetItemRectMin()),
             ax::NodeEditor::CanvasToScreen(ImGui::GetItemRectMax()),
-            ImGui::GetStyle().FontScaleMain);
+            UiScale());
       }
       ImGui::BeginGroup();
       for (unsigned int port_index = 0; port_index < node->inputPortCount();
@@ -141,7 +143,7 @@ inline void Ui::ShowFlowCanvas() {
         // Begin / End：输入引脚。身份就是基类里的端口对象。
         ax::NodeEditor::BeginPin(ax::NodeEditor::PinId(port),
                                  ax::NodeEditor::PinKind::Input);
-        const float ui_scale = ImGui::GetStyle().FontScaleMain;
+        const float ui_scale = UiScale();
         type_changed |= DrawPortRow(*port, true, _show_port_type_names,
                                     ui_scale, _type_popup);
         ax::NodeEditor::EndPin();
@@ -155,7 +157,7 @@ inline void Ui::ShowFlowCanvas() {
         // Begin / End：输出引脚。身份就是基类里的端口对象。
         ax::NodeEditor::BeginPin(ax::NodeEditor::PinId(port),
                                  ax::NodeEditor::PinKind::Output);
-        const float ui_scale = ImGui::GetStyle().FontScaleMain;
+        const float ui_scale = UiScale();
         type_changed |= DrawPortRow(*port, false, _show_port_type_names,
                                     ui_scale, _type_popup);
         ax::NodeEditor::EndPin();

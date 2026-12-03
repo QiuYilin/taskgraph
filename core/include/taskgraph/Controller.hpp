@@ -75,6 +75,12 @@ class TASKGRAPH_EXPORT Controller {
    */
   std::vector<FinishedGraphRun> pollRuns();
 
+  /** \brief 当前是否还有已提交、未结束的图在跑。
+   *
+   *  界面用它决定空闲降帧：没有图在跑时才允许降低渲染频率。
+   */
+  bool hasRunningGraph() const;
+
   /** \brief 运行一张图，异常不外抛：失败时记日志并返回错误消息。
    *
    *  任务在 taskflow 的 worker 线程抛异常，经 future 在调用线程重抛；
@@ -165,8 +171,6 @@ class TASKGRAPH_EXPORT Controller {
     tf::Future<void> future;
     std::chrono::steady_clock::time_point started{};
   };
-
-  bool hasRunningGraph() const;
 
   std::optional<double> _last_run_ms;
   std::vector<InFlightRun> _inflight;

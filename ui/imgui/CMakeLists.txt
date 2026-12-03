@@ -1,6 +1,7 @@
 set(component Ui)
 set(HPP_HEADER_FILES
     ThemeStyle.hpp
+    UiScale.hpp
     UiBase.hpp
     Ui.hpp
     UiWidgets.hpp
@@ -14,7 +15,8 @@ set(HPP_HEADER_FILES
     DockTab.hpp
     PortRow.hpp
     ExplorerRow.hpp
-    DockHost.hpp
+    WorkbenchDocking.hpp
+    WorkbenchDockingModel.hpp
     PrimarySideBar.hpp
     PickNodeKind.hpp
     EditorArea.hpp
@@ -25,11 +27,13 @@ set(HPP_HEADER_FILES
     StatusBar.hpp
     TitleBar.hpp
     ProjectPathDialog.hpp
+    HelloImGuiThemeAdapter.hpp
     )
 
 find_package(OpenGL REQUIRED)
 find_package(imgui CONFIG REQUIRED)
 find_package(unofficial-imgui-node-editor CONFIG REQUIRED)
+find_package(hello-imgui CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 
 add_library(${component} INTERFACE)
@@ -45,6 +49,7 @@ target_link_libraries(${component} INTERFACE
     ${project_name}::UiModel
     imgui::imgui
     unofficial::imgui-node-editor::imgui-node-editor
+    hello-imgui::hello_imgui
     OpenGL::GL
     nlohmann_json::nlohmann_json
     )

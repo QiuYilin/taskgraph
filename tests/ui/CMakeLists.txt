@@ -1,7 +1,9 @@
 # ui 模块测试。由 ui/CMakeLists.txt 在 taskgraph::Ui 定义之后加入，只在 TASKGRAPH_UI=imgui 时编译。
 # session_test：会话。
 # theme_test：工作台主题。
+# theme_switch_test：运行中切主题不重复缩放 metrics。
 # workbench_parts_test：工作台扩展点。
+# workbench_docking_test：工作台停靠声明式模型。
 # path_dialog_test：选择路径。
 # explorer_project_actions_test：主侧栏工程名行。
 # workbench_edits_test：编辑区拉线、主侧栏新建节点和新建图、连线变量。
@@ -28,9 +30,17 @@ add_executable(theme_test theme_test.cpp)
 target_link_libraries(theme_test PRIVATE taskgraph::Ui)
 taskgraph_add_ui_gtest(theme_test)
 
+add_executable(theme_switch_test theme_switch_test.cpp)
+target_link_libraries(theme_switch_test PRIVATE taskgraph::Core taskgraph::Ui)
+taskgraph_add_ui_gtest(theme_switch_test)
+
 add_executable(workbench_parts_test workbench_parts_test.cpp)
 target_link_libraries(workbench_parts_test PRIVATE taskgraph::Ui)
 taskgraph_add_ui_gtest(workbench_parts_test)
+
+add_executable(workbench_docking_test workbench_docking_test.cpp)
+target_link_libraries(workbench_docking_test PRIVATE taskgraph::Ui)
+taskgraph_add_ui_gtest(workbench_docking_test)
 
 add_executable(path_dialog_test path_dialog_test.cpp)
 target_link_libraries(path_dialog_test PRIVATE taskgraph::Ui)

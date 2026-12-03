@@ -8,7 +8,7 @@
 
 对并行任务框架 [taskflow](https://github.com/taskflow/taskflow) 的 C++17 包装，面向数据流图，并可选提供 ImGui 或 Qt 工作台。核心用途是简化编写和调试能拆成算子流水线的算法：每个算子是一个带类型的节点，边是绑定，整条流水线可以当作一张图来编辑、检查和运行。
 
-也可以把它看作几个 C++ awesome 项目的整合：调度来自 taskflow，工作台在 imgui 版用 ImGui 与 imgui-node-editor，在 Qt 版用 Qt 与 QtNodes。
+也可以把它看作几个 C++ awesome 项目的整合：调度来自 taskflow，工作台在 imgui 版用 Hello ImGui 运行 ImGui 与 imgui-node-editor，在 Qt 版用 Qt 与 QtNodes。
 
 taskgraph 目前满足 ANF 和无环项图：一张图是一阶、单赋值、无环的项。边是绑定。一次 `run` 算出这个项的值。
 
@@ -18,7 +18,7 @@ taskgraph 目前满足 ANF 和无环项图：一张图是一阶、单赋值、�
 | --- | --- | --- |
 | `core/` | `taskgraph::Core` | `Controller`、`Graph`、`Node`、节点数据、工程读写和日志；不依赖 UI。 |
 | `ui/model/` | `taskgraph::UiModel` | 只含头文件、与后端无关的状态（Facade）：会话、主题、主侧栏/编辑区/剪贴板逻辑、路径对话框。 |
-| `ui/imgui/` | `taskgraph::Ui` | ImGui 工作台：停靠加 imgui-node-editor 画布。 |
+| `ui/imgui/` | `taskgraph::Ui` | 基于 Hello ImGui 的 ImGui 工作台：停靠加 imgui-node-editor 画布。 |
 | `ui/qt/` | `taskgraph::Ui` | Qt 工作台：Qt 6 控件、QtNodes 画布、Qt-Advanced-Docking-System 外壳。 |
 | `examples/` | — | `simple-core`、`simple-ui`（ImGui）、`simple-qt`（Qt）。 |
 | `tests/` | — | `core/`（gtest）、`ui/`（gtest，仅 ImGui）、`qt/`（QtTest）。 |
@@ -44,7 +44,7 @@ vcpkg install taskflow spdlog nlohmann-json gtest
 `TASKGRAPH_UI=imgui`（默认）另需：
 
 ```
-vcpkg install imgui[glfw-binding,opengl3-binding,docking-experimental] opengl imgui-node-editor portable-file-dialogs
+vcpkg install imgui[glfw-binding,opengl3-binding,docking-experimental] opengl imgui-node-editor hello-imgui[glfw-binding,opengl3-binding] portable-file-dialogs
 ```
 
 `TASKGRAPH_UI=qt` 另需：
@@ -142,11 +142,11 @@ int main() {
 
 仍用同一个 `tg::Controller`：在 **core** 上登记种类并打开工程，再套上 `Ui` 调用 `Run()`，得到工作台。两个后端共用同一份 core 和模型；两边的交互细节都在 [`docs/ui.md`](docs/ui.md)。工作台里的 Run 只启动当前图并立刻回到事件循环。`tryRun` 仍会等到这张图结束。一张图还在跑时不能改它；其它图可以同时跑。节点一算完，下一次绘制就能在 Monitor 里看到它的输出。
 
-![simple-ui 示例界面（imgui 版）](docs/images/simple-ui.gif)
+![simple-ui 示例界面（imgui 版）](docs/images/simple-ui.png)
 
 ### ImGui 版
 
-默认后端：带活动栏、Explorer/Search、imgui-node-editor 画布、属性表、Output 面板和 Dark / Light 主题的停靠工作台。依赖很轻量：imgui、imgui-node-editor 和 GLFW/OpenGL，不像 Qt 版那样要拉一整套 qtbase。它们也都是 MIT/zlib 这类宽松许可证，没有 Qt 的 LGPL/GPL 义务或商业授权。
+默认后端：基于 Hello ImGui 的停靠工作台，带活动栏、Explorer/Search、imgui-node-editor 画布、属性表、Output 面板和 Dark / Light 主题。依赖很轻量：Hello ImGui、imgui、imgui-node-editor 和 GLFW/OpenGL，不像 Qt 版那样要拉一整套 qtbase。它们也都是 MIT/zlib/OFL 这类宽松许可证，没有 Qt 的 LGPL/GPL 义务或商业授权。
 
 ```
 #include "taskgraph/taskgraph.hpp"
@@ -190,4 +190,4 @@ int main(int argc, char** argv) {
 
 ### 为什么写两套 UI
 
-一部分原因是为了说明 core 能被任意 UI 框架使用：`taskgraph::Core` 不依赖任何 UI，两个前端都只是同一份模型上的观察者。imgui 版用 imgui-node-editor；立即模式很适合让 AI 随时完善 UI 代码：每一帧都从当前状态重建，改动集中在一处，改完立刻能看见。Qt 版基于 QtNodes，最新版支持 MVD；按 MVD 分层写下来，AI 实现 UI 的速度非常快。复用上，ImGui 前端用规格和适配器包原生 `ImGui::Begin` 窗口（面板、Monitor、独立视图窗口）以及编辑区原生页签栏。Qt 前端用面向对象的 MVD（model / view / delegate）做工作台，Monitor 窗口用 ADS 停靠。
+一部分原因是为了说明 core 能被任意 UI 框架使用：`taskgraph::Core` 不依赖任何 UI，两个前端都只是同一份模型上的观察者。imgui 版运行在 Hello ImGui 上，用 imgui-node-editor；立即模式很适合让 AI 随时完善 UI 代码：每一帧都从当前状态重建，改动集中在一处，改完立刻能看见。Qt 版基于 QtNodes，最新版支持 MVD；按 MVD 分层写下来，AI 实现 UI 的速度非常快。复用上，ImGui 前端用规格和适配器包原生 `ImGui::Begin` 窗口（面板、Monitor、独立视图窗口）以及编辑区原生页签栏。Qt 前端用面向对象的 MVD（model / view / delegate）做工作台，Monitor 窗口用 ADS 停靠。

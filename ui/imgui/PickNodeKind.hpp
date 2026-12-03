@@ -1,11 +1,13 @@
 #pragma once
 
+#include "UiScale.hpp"
+
 // 节点种类弹窗。在主侧栏窗口的 ID 栈里 BeginPopup。
 
 // 节点种类选择浮层：过滤框与紧凑整行 Selectable。
 inline void Ui::ShowPickNodeKindPopup(
     const std::vector<std::shared_ptr<tg::Graph>>& graphs) {
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   ImGui::SetNextWindowSizeConstraints(
       ImVec2(kPickNodeKindMinWidthEpx * ui_scale, 0.0f),
       ImVec2(FLT_MAX, FLT_MAX));

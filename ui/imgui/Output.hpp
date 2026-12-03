@@ -1,48 +1,51 @@
 #pragma once
 
+#include "UiScale.hpp"
+
 // 面板：Output 日志。
 
-// 面板容器：按注册顺序画所有视图，同一 dock 节点里形成多个页签。
-inline void Ui::ShowPanels() {
+// 面板容器：每个 PanelView 由自己的停靠页签回调画，这里只画单个视图。
+inline void Ui::ShowPanelView(const std::string& panel_id) {
   // 最大化属性表时面板让位，整块不画。
   if (_maximized_view == MaximizedView::Properties) {
     return;
   }
-  std::vector<const PanelView*> views;
-  views.reserve(_parts.panel_views.size());
+  const PanelView* target = nullptr;
   for (const PanelView& view : _parts.panel_views) {
-    views.push_back(&view);
-  }
-  std::stable_sort(views.begin(), views.end(),
-                   [](const PanelView* left, const PanelView* right) {
-                     return left->order < right->order;
-                   });
-  for (const PanelView* view : views) {
-    const std::string window_name = view->window_name();
-    const bool is_output = view->id == kOutputPanelId;
-    ShowDockTab(window_name.c_str());
-    PushPanelStyle();
-    bool panel_open = true;
-    const bool content_visible =
-        ImGui::Begin(window_name.c_str(), &panel_open);
-    if (is_output && !panel_open) {
-      SetPanelVisible(false);
+    // id 对上了就是这一帧要画的视图。
+    if (view.id == panel_id) {
+      target = &view;
+      break;
     }
-    if (content_visible) {
-      DrawPanelToolbar(*view);
-      // 视图只画内容；窗口生命周期由这里管。
-      if (view->draw) {
-        view->draw();
-      }
-    }
-    ImGui::End();
-    PopPanelStyle();
   }
+  // 视图可能刚被替换或移除。
+  if (target == nullptr) {
+    return;
+  }
+  const std::string window_name = target->window_name();
+  const bool is_output = target->id == kOutputPanelId;
+  ShowDockTab(window_name.c_str());
+  PushPanelStyle();
+  bool panel_open = true;
+  const bool content_visible =
+      ImGui::Begin(window_name.c_str(), &panel_open);
+  if (is_output && !panel_open) {
+    SetPanelVisible(false);
+  }
+  if (content_visible) {
+    DrawPanelToolbar(*target);
+    // 视图只画内容；窗口生命周期由这里管。
+    if (target->draw) {
+      target->draw();
+    }
+  }
+  ImGui::End();
+  PopPanelStyle();
 }
 
-// Output 视图内容：日志行；窗口和页签由 ShowPanels 管。
+// Output 视图内容：日志行；窗口和页签由 ShowPanelView 管。
 inline void Ui::ShowOutputContent() {
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   const std::size_t previous_cursor = _log_cursor;
   _log_cursor = tg::copyLogRecordsSince(_log_cursor, _log_records);
 

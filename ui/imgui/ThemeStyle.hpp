@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Theme.hpp"
+#include "UiScale.hpp"
 #include "imgui.h"
 #include <imgui-node-editor/imgui_node_editor.h>
 
@@ -131,24 +132,11 @@ static void ApplyThemeColors(ImGuiStyle& style, const ThemeTokens& t) {
   colors[ImGuiCol_NavHighlight] = ToImVec4(t.focus_border);
 }
 
-// 启动时写入全局 ImGui 样式：metrics + 默认主题色板。
-static void ApplyTheme(ImGuiStyle& style) {
-  ApplyThemeMetrics(style);
-  // 还没有选过主题就落到默认主题。
-  if (ActiveThemeId().empty()) {
-    SetActiveTheme(DefaultTheme());
-  }
-  ApplyThemeColors(style, CurrentTokens());
-}
-
 }  // namespace theme_detail
-
-// 启动时写入 metrics 和默认主题；运行中切主题只调用 theme_detail::ApplyThemeColors。
-inline void ApplyTheme(ImGuiStyle& style) { theme_detail::ApplyTheme(style); }
 
 // Explorer 树行：紧凑行高、相邻行无额外留白。
 static void PushExplorerTreeStyle() {
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   const float row_padding_y =
       (kExplorerTreeRowHeightEpx - kBodyFontSizeEpx) / kFramePaddingSideCount *
       ui_scale;
@@ -178,7 +166,7 @@ static void PopExplorerProjectActionStyle() {
 
 // 主侧栏就地重命名：压成贴行高的扁框。
 static void PushExplorerRenameStyle() {
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   ImGui::PushStyleVar(
       ImGuiStyleVar_FramePadding,
       ImVec2(kExplorerRenameFramePadXEpx * ui_scale,
@@ -219,7 +207,7 @@ static void PopSideBarStyle() {
 
 // 面板窗口底色（Begin 之前 Push），内容紧贴页签条。
 static void PushPanelStyle() {
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   ImGui::PushStyleVar(
       ImGuiStyleVar_WindowPadding,
       ImVec2(kSurfaceTextMarginEpx * ui_scale,
@@ -253,7 +241,7 @@ static void PopPropertiesPanelStyle() {
 
 // 属性表内容：扁 Frame、发丝边、侧栏表头。
 static void PushPropertiesContentStyle() {
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, kPropertyFrameRounding);
   ImGui::PushStyleVar(ImGuiStyleVar_CellPadding,
                       ImVec2(kPropertyCellPadXEpx * ui_scale,
@@ -284,7 +272,7 @@ static void PopPropertiesContentStyle() {
 
 // 单行工具栏：统一控件高度与间距，Output / Monitor 共用。
 static void PushToolbarStyle() {
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   const float toolbar_padding_y =
       (kOutputToolbarHeightEpx - kBodyFontSizeEpx) / kFramePaddingSideCount *
       ui_scale;
@@ -309,7 +297,7 @@ static void PopToolbarStyle() {
 
 // 状态栏内边距与无边框。
 static void PushStatusBarStyle() {
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   const float status_padding_y =
       (kStatusBarHeightEpx - kBodyFontSizeEpx) / kFramePaddingSideCount *
       ui_scale;
@@ -333,7 +321,7 @@ static void PopStatusBarStyle() {
 
 // 标题栏：无圆角、侧栏底、菜单行内边距。
 static void PushTitleBarStyle() {
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   const float title_padding_y =
       (kTitleBarHeightEpx - kBodyFontSizeEpx) / kFramePaddingSideCount *
       ui_scale;
@@ -367,7 +355,7 @@ static void PopCommandCenterStyle() {
 
 // Quick Pick 浮层：小圆角、紧凑列表间距、统一控件高度。
 static void PushQuickPickStyle() {
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, kControlCornerRadiusEpx);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
                       ImVec2(kPickNodeKindWindowPaddingEpx * ui_scale,
@@ -400,7 +388,7 @@ static void PopQuickPickStyle() {
 static void ApplyFlowCanvasTheme(ax::NodeEditor::Style& editor_style,
                                  bool editor_focused) {
   const theme_detail::ThemeTokens& t = theme_detail::CurrentTokens();
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   editor_style.NodeRounding = kControlCornerRadiusEpx;
   editor_style.NodeBorderWidth = kFlowNodeBorderWidthEpx * ui_scale;
   editor_style.HoveredNodeBorderWidth =
