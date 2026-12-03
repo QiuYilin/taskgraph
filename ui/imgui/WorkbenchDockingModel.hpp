@@ -1,5 +1,6 @@
 #pragma once
 
+#include "I18n.hpp"
 #include "WorkbenchParts.hpp"
 
 #include <hello_imgui/docking_params.h>
@@ -20,6 +21,8 @@ inline constexpr const char* kPanelDockSpaceName = "PanelSpace";
 inline constexpr const char* kProjectWindowLabel = "Nodes###Project";
 inline constexpr const char* kCanvasWindowLabel = "Canvas";
 inline constexpr const char* kPropertiesWindowLabel = "Properties";
+inline constexpr const char* kNodeDescriptionWindowLabel =
+    "Description###NodeDescription";
 
 // 重建后等待布局落定的帧数；之前不检查窗口是否被拖成浮动。
 inline constexpr int kDockLayoutSettleFrameCount = 4;
@@ -112,33 +115,38 @@ inline std::vector<WorkbenchDockableSpec> MakeWorkbenchDockableSpecs(
   std::vector<WorkbenchDockableSpec> specs;
   // 最大化：只留目标视图，其它窗口不进列表。
   if (state.maximized == MaximizedView::Properties) {
-    specs.push_back(
-        WorkbenchDockableSpec{kPropertiesWindowLabel, kMainDockSpaceName, ""});
+    specs.push_back(WorkbenchDockableSpec{tg::ui::PropertiesWindowName(),
+                                          kMainDockSpaceName, ""});
+    specs.push_back(WorkbenchDockableSpec{tg::ui::NodeDescriptionWindowName(),
+                                          kMainDockSpaceName, ""});
     return specs;
   }
   if (state.maximized == MaximizedView::Output) {
     for (const PanelView* view : workbench_docking_detail::SortedPanels(panels)) {
-      specs.push_back(WorkbenchDockableSpec{view->window_name(),
-                                            kMainDockSpaceName, view->id});
+      specs.push_back(WorkbenchDockableSpec{
+          tg::ui::LocalizedWindowName(view->title, view->docking_id),
+          kMainDockSpaceName, view->id});
     }
     return specs;
   }
 
   if (state.primary_visible) {
-    specs.push_back(
-        WorkbenchDockableSpec{kProjectWindowLabel, kPrimarySidebarDockSpaceName,
-                              ""});
+    specs.push_back(WorkbenchDockableSpec{
+        tg::ui::ProjectWindowName(), kPrimarySidebarDockSpaceName, ""});
   }
   specs.push_back(
-      WorkbenchDockableSpec{kCanvasWindowLabel, kMainDockSpaceName, ""});
+      WorkbenchDockableSpec{tg::ui::CanvasWindowName(), kMainDockSpaceName, ""});
   if (state.secondary_visible) {
-    specs.push_back(WorkbenchDockableSpec{kPropertiesWindowLabel,
+    specs.push_back(WorkbenchDockableSpec{tg::ui::PropertiesWindowName(),
+                                          kPropertiesDockSpaceName, ""});
+    specs.push_back(WorkbenchDockableSpec{tg::ui::NodeDescriptionWindowName(),
                                           kPropertiesDockSpaceName, ""});
   }
   if (state.panel_visible) {
     for (const PanelView* view : workbench_docking_detail::SortedPanels(panels)) {
-      specs.push_back(WorkbenchDockableSpec{view->window_name(),
-                                            kPanelDockSpaceName, view->id});
+      specs.push_back(WorkbenchDockableSpec{
+          tg::ui::LocalizedWindowName(view->title, view->docking_id),
+          kPanelDockSpaceName, view->id});
     }
   }
   return specs;

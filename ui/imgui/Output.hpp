@@ -1,5 +1,6 @@
 #pragma once
 
+#include "I18n.hpp"
 #include "UiScale.hpp"
 
 // 面板：Output 日志。
@@ -22,7 +23,8 @@ inline void Ui::ShowPanelView(const std::string& panel_id) {
   if (target == nullptr) {
     return;
   }
-  const std::string window_name = target->window_name();
+  const std::string window_name =
+      tg::ui::LocalizedWindowName(target->title, target->docking_id);
   const bool is_output = target->id == kOutputPanelId;
   ShowDockTab(window_name.c_str());
   PushPanelStyle();
@@ -53,12 +55,18 @@ inline void Ui::ShowOutputContent() {
   const tg::LogConfig config = tg::GetLogConfig();
   const std::optional<LogDetailPreset> preset =
       LogDetailPresetForConfig(config);
-  const char* preset_label =
-      preset.has_value() ? LogDetailPresetLabel(*preset)
-                         : kLogCustomPresetLabel;
+  const std::string preset_label =
+      preset.has_value() ? tg::ui::Tr(LogDetailPresetLabel(*preset))
+                         : tg::ui::Tr(kLogCustomPresetLabel);
   const std::size_t dropped = tg::droppedLogRecordCount();
   const std::string dropped_label =
-      dropped > 0 ? "Dropped " + std::to_string(dropped) : std::string();
+      dropped > 0
+          ? std::string(tg::ui::Tr("Dropped")) + " " + std::to_string(dropped)
+          : std::string();
+  const std::string detail_label = tg::ui::Tr(kLogDetailLabel);
+  const std::string categories_label = tg::ui::Tr(kLogCategoriesLabel);
+  const std::string clear_label = tg::ui::Tr(kLogClearLabel);
+  const std::string auto_scroll_label = tg::ui::Tr(kLogAutoScrollLabel);
 
   enum class OutputToolbarItem {
     DetailLabel,
@@ -75,7 +83,7 @@ inline void Ui::ShowOutputContent() {
   std::vector<OutputToolbarEntry> entries;
   OutputToolbarEntry detail_label_entry{OutputToolbarItem::DetailLabel, {}};
   detail_label_entry.spec.full_width =
-      ImGui::CalcTextSize(kLogDetailLabel).x;
+      ImGui::CalcTextSize(detail_label.c_str()).x;
   detail_label_entry.spec.priority = 100;
   detail_label_entry.spec.can_overflow = false;
   entries.push_back(detail_label_entry);
@@ -85,17 +93,17 @@ inline void Ui::ShowOutputContent() {
   detail_combo_entry.spec.can_overflow = false;
   entries.push_back(detail_combo_entry);
   OutputToolbarEntry categories_entry{OutputToolbarItem::Categories, {}};
-  categories_entry.spec.full_width = ButtonWidth(kLogCategoriesLabel);
+  categories_entry.spec.full_width = ButtonWidth(categories_label.c_str());
   categories_entry.spec.priority = 20;
   entries.push_back(categories_entry);
   OutputToolbarEntry clear_entry{OutputToolbarItem::Clear, {}};
-  clear_entry.spec.full_width = ButtonWidth(kLogClearLabel);
+  clear_entry.spec.full_width = ButtonWidth(clear_label.c_str());
   clear_entry.spec.priority = 30;
   entries.push_back(clear_entry);
   OutputToolbarEntry auto_scroll_entry{OutputToolbarItem::AutoScroll, {}};
   auto_scroll_entry.spec.mode = ToolbarItemMode::Compact;
   auto_scroll_entry.spec.full_width =
-      CheckboxWidth(kLogAutoScrollLabel, kCheckboxMetrics);
+      CheckboxWidth(auto_scroll_label.c_str(), kCheckboxMetrics);
   auto_scroll_entry.spec.compact_width = CheckboxWidth("", kCheckboxMetrics);
   auto_scroll_entry.spec.priority = 50;
   entries.push_back(auto_scroll_entry);
@@ -128,19 +136,21 @@ inline void Ui::ShowOutputContent() {
     switch (entries[i].item) {
       case OutputToolbarItem::DetailLabel:
         ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(kLogDetailLabel);
+        ImGui::TextUnformatted(detail_label.c_str());
         break;
       case OutputToolbarItem::DetailCombo: {
         ImGui::SetNextItemWidth(item.width);
         const ThemedComboState combo =
-            BeginThemedCombo("##LogDetail", preset_label);
+            BeginThemedCombo("##LogDetail", preset_label.c_str());
         if (combo.open) {
           for (const LogDetailPreset candidate :
                {LogDetailPreset::Off, LogDetailPreset::Errors,
                 LogDetailPreset::Timing, LogDetailPreset::Summary,
                 LogDetailPreset::Detailed, LogDetailPreset::Everything}) {
             const bool selected = preset.has_value() && *preset == candidate;
-            if (ImGui::Selectable(LogDetailPresetLabel(candidate), selected)) {
+            const std::string candidate_label =
+                tg::ui::Tr(LogDetailPresetLabel(candidate));
+            if (ImGui::Selectable(candidate_label.c_str(), selected)) {
               ApplyLogConfig(LogConfigForDetailPreset(candidate));
             }
           }
@@ -150,26 +160,27 @@ inline void Ui::ShowOutputContent() {
       }
       case OutputToolbarItem::Categories:
         categories_visible = true;
-        if (TextAction(kLogCategoriesLabel,
+        if (TextAction(categories_label.c_str(),
                        WidgetMetrics{0.0f, 0.0f, false})) {
           ImGui::OpenPopup(kLogCategoriesPopupId);
         }
         break;
       case OutputToolbarItem::Clear:
-        if (TextAction(kLogClearLabel, WidgetMetrics{0.0f, 0.0f, false})) {
+        if (TextAction(clear_label.c_str(),
+                       WidgetMetrics{0.0f, 0.0f, false})) {
           ClearOutputLog();
         }
         break;
       case OutputToolbarItem::AutoScroll: {
         const bool compact = item.compact;
-        if (Checkbox(kLogAutoScrollLabel,
-                     compact ? "" : kLogAutoScrollLabel, &_log_auto_scroll,
-                     kCheckboxMetrics)) {
+        if (Checkbox("##LogAutoScroll",
+                     compact ? "" : auto_scroll_label.c_str(),
+                     &_log_auto_scroll, kCheckboxMetrics)) {
           _session.log_auto_scroll = _log_auto_scroll;
         }
         // 紧凑时只留方框，悬停补完整标签。
         if (compact && ImGui::IsItemHovered()) {
-          ImGui::SetTooltip("%s", kLogAutoScrollLabel);
+          ImGui::SetTooltip("%s", auto_scroll_label.c_str());
         }
         break;
       }
@@ -183,7 +194,7 @@ inline void Ui::ShowOutputContent() {
       ImGui::SameLine();
     }
     if (TextAction(kToolbarOverflowLabel, WidgetMetrics{0.0f, 0.0f, false},
-                   false, kToolbarOverflowTooltip)) {
+                   false, tg::ui::Tr(kToolbarOverflowTooltip))) {
       ImGui::OpenPopup(kOutputOverflowPopupId);
     }
   }
@@ -211,7 +222,7 @@ inline void Ui::ShowOutputContent() {
   } else {
     ImGui::SetNextItemWidth(-FLT_MIN);
   }
-  ImGui::InputTextWithHint("##LogFilter", kLogFilterHint,
+  ImGui::InputTextWithHint("##LogFilter", tg::ui::Tr(kLogFilterHint),
                            _log_filter.data(), filter_buffer_size,
                            ImGuiInputTextFlags_CallbackResize,
                            ResizePropertyText, &_log_filter);
@@ -233,18 +244,18 @@ inline void Ui::ShowOutputContent() {
       }
       switch (entries[i].item) {
         case OutputToolbarItem::Categories:
-          if (ImGui::BeginMenu(kLogCategoriesLabel)) {
+          if (ImGui::BeginMenu(categories_label.c_str())) {
             ShowLogCategoryChecks();
             ImGui::EndMenu();
           }
           break;
         case OutputToolbarItem::Clear:
-          if (ImGui::MenuItem(kLogClearLabel)) {
+          if (ImGui::MenuItem(clear_label.c_str())) {
             ClearOutputLog();
           }
           break;
         case OutputToolbarItem::AutoScroll:
-          if (ImGui::MenuItem(kLogAutoScrollLabel, nullptr,
+          if (ImGui::MenuItem(auto_scroll_label.c_str(), nullptr,
                               &_log_auto_scroll)) {
             _session.log_auto_scroll = _log_auto_scroll;
           }
@@ -265,13 +276,17 @@ inline void Ui::ShowOutputContent() {
       ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
       ImGuiTableFlags_SizingStretchProp;
   if (ImGui::BeginTable("OutputLogTable", 4, log_table_flags)) {
-    ImGui::TableSetupColumn("Level", ImGuiTableColumnFlags_WidthFixed,
+    ImGui::TableSetupColumn(tg::ui::Tr("Level"),
+                            ImGuiTableColumnFlags_WidthFixed,
                             kLogLevelColumnWidthEpx * ui_scale);
-    ImGui::TableSetupColumn("Category", ImGuiTableColumnFlags_WidthFixed,
+    ImGui::TableSetupColumn(tg::ui::Tr("Category"),
+                            ImGuiTableColumnFlags_WidthFixed,
                             kLogCategoryColumnWidthEpx * ui_scale);
-    ImGui::TableSetupColumn("Context", ImGuiTableColumnFlags_WidthFixed,
+    ImGui::TableSetupColumn(tg::ui::Tr("Context"),
+                            ImGuiTableColumnFlags_WidthFixed,
                             kLogContextColumnWidthEpx * ui_scale);
-    ImGui::TableSetupColumn("Message", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn(tg::ui::Tr("Message"),
+                            ImGuiTableColumnFlags_WidthStretch);
     for (const tg::LogRecord& record : _log_records) {
       if (!LogRecordMatchesFilter(record, _log_filter)) {
         continue;
@@ -280,9 +295,11 @@ inline void Ui::ShowOutputContent() {
       const ImVec4 level_color = LogLevelColor(record.level);
       ImGui::TableNextRow();
       ImGui::TableSetColumnIndex(0);
-      ImGui::TextColored(level_color, "%s", LogLevelLabel(record.level));
+      ImGui::TextColored(level_color, "%s",
+                         tg::ui::Tr(LogLevelLabel(record.level)));
       ImGui::TableSetColumnIndex(1);
-      ImGui::TextDisabled("%s", LogCategoryLabel(record.category));
+      ImGui::TextDisabled("%s",
+                          tg::ui::Tr(LogCategoryLabel(record.category)));
       ImGui::TableSetColumnIndex(2);
       ImGui::TextDisabled("%s",
                           parts.context.empty() ? "-" : parts.context.c_str());
@@ -306,8 +323,13 @@ inline void Ui::ShowLogCategoryChecks() {
   for (const tg::LogCategory category : kLogCategories) {
     bool enabled =
         (config.categories & static_cast<std::uint32_t>(category)) != 0;
-    if (Checkbox(LogCategoryLabel(category), LogCategoryLabel(category),
-                 &enabled, kCheckboxMetrics)) {
+    const std::string category_label =
+        tg::ui::Tr(LogCategoryLabel(category));
+    // 稳定 ID 用英文原文，显示名跟随语言。
+    const std::string category_id =
+        std::string("##LogCategory") + LogCategoryLabel(category);
+    if (Checkbox(category_id.c_str(), category_label.c_str(), &enabled,
+                 kCheckboxMetrics)) {
       tg::LogConfig next = config;
       if (enabled) {
         next.categories |= static_cast<std::uint32_t>(category);

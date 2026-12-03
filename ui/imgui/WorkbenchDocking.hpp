@@ -193,20 +193,23 @@ inline void Ui::PrepareWorkbenchLayout() {
   // 会把刚清掉的 0 写回来。最大化时布局不是常规位置，也跳过。
   if (!_reset_split_ratios && _maximized_view == MaximizedView::None) {
     if (_parts.primary_sidebar_visible) {
-      const float ratio = DockSplitRatioOfWindow(kProjectWindowLabel, ImGuiAxis_X);
+      const std::string label = tg::ui::ProjectWindowName();
+      const float ratio = DockSplitRatioOfWindow(label.c_str(), ImGuiAxis_X);
       // 没量到有效宽度时保留上一次的记忆值。
       if (ratio > 0.0f) {
         _primary_sidebar_ratio = ClampDockSplitRatio(ratio);
       }
     }
     if (_parts.secondary_sidebar_visible) {
-      const float ratio = DockSplitRatioOfWindow(kPropertiesWindowLabel, ImGuiAxis_X);
+      const std::string label = tg::ui::PropertiesWindowName();
+      const float ratio = DockSplitRatioOfWindow(label.c_str(), ImGuiAxis_X);
       if (ratio > 0.0f) {
         _secondary_sidebar_ratio = ClampDockSplitRatio(ratio);
       }
     }
     if (_parts.panel_visible) {
-      const float ratio = DockSplitRatioOfWindow(kOutputWindowName, ImGuiAxis_Y);
+      const std::string label = tg::ui::OutputWindowName();
+      const float ratio = DockSplitRatioOfWindow(label.c_str(), ImGuiAxis_Y);
       if (ratio > 0.0f) {
         _panel_height_ratio = ClampDockSplitRatio(ratio);
       }
@@ -233,7 +236,8 @@ inline void Ui::EnsureDockedRegionsStillDocked() {
   }
   if (_maximized_view == MaximizedView::Output) {
     for (const PanelView& view : _parts.panel_views) {
-      const std::string name = view.window_name();
+      const std::string name =
+          tg::ui::LocalizedWindowName(view.title, view.docking_id);
       // 面板被拖成浮动就强制重建回停靠。
       if (!WindowDocked(name.c_str())) {
         _workbench_layout_dirty = true;
@@ -244,22 +248,31 @@ inline void Ui::EnsureDockedRegionsStillDocked() {
     return;
   }
   if (_maximized_view == MaximizedView::Properties) {
-    // 属性被拖成浮动就强制重建回停靠。
-    if (!WindowDocked(kPropertiesWindowLabel)) {
+    const std::string properties = tg::ui::PropertiesWindowName();
+    const std::string description = tg::ui::NodeDescriptionWindowName();
+    // 属性或说明被拖成浮动就强制重建回停靠。
+    if (!WindowDocked(properties.c_str()) ||
+        !WindowDocked(description.c_str())) {
       _workbench_layout_dirty = true;
       _force_layout_reset = true;
     }
     return;
   }
-  if (_parts.secondary_sidebar_visible &&
-      !WindowDocked(kPropertiesWindowLabel)) {
-    _workbench_layout_dirty = true;
-    _force_layout_reset = true;
-    return;
+  if (_parts.secondary_sidebar_visible) {
+    const std::string properties = tg::ui::PropertiesWindowName();
+    const std::string description = tg::ui::NodeDescriptionWindowName();
+    // 属性或说明被拖成浮动就强制重建回停靠。
+    if (!WindowDocked(properties.c_str()) ||
+        !WindowDocked(description.c_str())) {
+      _workbench_layout_dirty = true;
+      _force_layout_reset = true;
+      return;
+    }
   }
   if (_parts.panel_visible) {
     for (const PanelView& view : _parts.panel_views) {
-      const std::string name = view.window_name();
+      const std::string name =
+          tg::ui::LocalizedWindowName(view.title, view.docking_id);
       // 面板被拖成浮动就强制重建回停靠。
       if (!WindowDocked(name.c_str())) {
         _workbench_layout_dirty = true;
@@ -310,12 +323,14 @@ inline void Ui::RebuildDockableWindows() {
     window.GuiFunction = [this, label, panel_id] {
       const bool focus_requested = MaybeFocusDockable(label);
       if (panel_id.empty()) {
-        if (label == kProjectWindowLabel) {
+        if (label == tg::ui::ProjectWindowName()) {
           DrawPrimarySideBarDockable();
-        } else if (label == kCanvasWindowLabel) {
+        } else if (label == tg::ui::CanvasWindowName()) {
           DrawEditorDockable();
-        } else if (label == kPropertiesWindowLabel) {
+        } else if (label == tg::ui::PropertiesWindowName()) {
           DrawSecondarySideBarDockable();
+        } else if (label == tg::ui::NodeDescriptionWindowName()) {
+          DrawNodeDescriptionDockable();
         }
       } else {
         ShowPanelView(panel_id);
@@ -387,11 +402,12 @@ inline std::string Ui::PrimaryPanelWindowLabel() const {
   for (const PanelView* view : panels) {
     // 默认 Output 面板优先获得焦点。
     if (view->id == kOutputPanelId) {
-      return view->window_name();
+      return tg::ui::LocalizedWindowName(view->title, view->docking_id);
     }
   }
   if (!panels.empty()) {
-    return panels.front()->window_name();
+    return tg::ui::LocalizedWindowName(panels.front()->title,
+                               panels.front()->docking_id);
   }
   return {};
 }
@@ -402,7 +418,8 @@ inline void Ui::ClearPendingPanelFocus() {
     return;
   }
   for (const PanelView& view : _parts.panel_views) {
-    if (view.window_name() == _pending_focus_dockable) {
+    if (tg::ui::LocalizedWindowName(view.title, view.docking_id) ==
+        _pending_focus_dockable) {
       _pending_focus_dockable.clear();
       return;
     }
@@ -422,12 +439,15 @@ inline void Ui::ApplyWorkbenchDockNodeFlags() {
                : 0;
   };
   if (_maximized_view == MaximizedView::None) {
-    center_id = dock_node_of(kCanvasWindowLabel);
+    const std::string name = tg::ui::CanvasWindowName();
+    center_id = dock_node_of(name.c_str());
   } else if (_maximized_view == MaximizedView::Properties) {
-    center_id = dock_node_of(kPropertiesWindowLabel);
+    const std::string name = tg::ui::PropertiesWindowName();
+    center_id = dock_node_of(name.c_str());
   } else {
     for (const PanelView& view : _parts.panel_views) {
-      const std::string name = view.window_name();
+      const std::string name =
+          tg::ui::LocalizedWindowName(view.title, view.docking_id);
       center_id = dock_node_of(name.c_str());
       // 找到一个已停靠的面板就够，它们共用同一个节点。
       if (center_id != 0) {

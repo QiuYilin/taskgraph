@@ -3,6 +3,7 @@
 #include "UiScale.hpp"
 #include "UiWidgets.hpp"
 #include "WorkbenchParts.hpp"
+#include "I18n.hpp"
 
 #include <imgui.h>
 
@@ -36,7 +37,7 @@ inline void ShowFloatingWindows(std::vector<ViewWindow>& windows) {
     if (!window.open) {
       continue;
     }
-    const std::string name = window.window_name();
+    const std::string name = tg::ui::LocalizedWindowName(window.title, window.id);
     // 第一次出现时浮在工作区中央；之后的位置和停靠由 ImGui ini 记住。
     ImGui::SetNextWindowDockID(0, ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(default_pos, ImGuiCond_FirstUseEver);

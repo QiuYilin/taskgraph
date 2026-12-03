@@ -1,5 +1,6 @@
 #pragma once
 
+#include "I18n.hpp"
 #include "UiScale.hpp"
 
 // 主侧栏：Explorer 树和 Search。
@@ -13,21 +14,26 @@ inline void Ui::ShowPrimarySideBar(
   // 最大化时主侧栏让位给目标视图。
   if (_parts.primary_sidebar_visible &&
       _maximized_view == MaximizedView::None) {
-    HideDockTab("Nodes###Project");
+    const std::string project_window = tg::ui::ProjectWindowName();
+    HideDockTab(project_window.c_str());
     PushSideBarStyle();
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    if (ImGui::Begin("Nodes###Project")) {
+    if (ImGui::Begin(project_window.c_str())) {
       explorer_focused =
           ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
       PushExplorerTreeStyle();
-      constexpr const char* kExplorerTitleLabel = "EXPLORER";
+      const std::string explorer_title = tg::ui::Tr("EXPLORER");
+      const std::string search_title = tg::ui::Tr(kSearchSideBarTitle);
       const bool search_view =
           _focus.primary_side_bar() == PrimarySideBarView::Search;
       const char* const side_bar_title =
-          search_view ? kSearchSideBarTitle : kExplorerTitleLabel;
-      constexpr const char* kNewNodeActionLabel = "+ Node";
-      constexpr const char* kNewGraphActionLabel = "+ Graph";
-      constexpr const char* kPasteGraphActionLabel = "+ Paste";
+          search_view ? search_title.c_str() : explorer_title.c_str();
+      const std::string new_node_label = tg::ui::Tr("+ Node");
+      const std::string new_graph_label = tg::ui::Tr("+ Graph");
+      const std::string paste_graph_label = tg::ui::Tr("+ Paste");
+      const char* const kNewNodeActionLabel = new_node_label.c_str();
+      const char* const kNewGraphActionLabel = new_graph_label.c_str();
+      const char* const kPasteGraphActionLabel = paste_graph_label.c_str();
       constexpr float kHalfSpan = 0.5f;
       const float ui_scale = UiScale();
       const float header_height = kEditorTabHeightEpx * ui_scale;
@@ -153,36 +159,42 @@ inline void Ui::ShowPrimarySideBar(
           // Begin / End：没有工程或没有图时禁用新建节点。
           ImGui::BeginDisabled(graphs.empty());
           // 点 Node 才弹出种类，节点加到当前图。文件对应节点。
+          ImGui::PushID("NewNodeAction");
           if (ImGui::Button(kNewNodeActionLabel,
                             ImVec2(node_button_width, button_height))) {
             ExecuteCommand("explorer.newNode");
           }
+          ImGui::PopID();
           // 悬停才说明这个按钮会弹出节点种类。
           if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("New Node");
+            ImGui::SetTooltip("%s", tg::ui::Tr("New Node"));
           }
           ImGui::EndDisabled();
           ImGui::SameLine(0.0f, action_gap);
           // 点 Graph 才新建一张空图，建完立刻命名，不自动打开编辑区页签。
+          ImGui::PushID("NewGraphAction");
           if (ImGui::Button(kNewGraphActionLabel,
                             ImVec2(graph_button_width, button_height))) {
             selected_node.reset();
             NewGraphUndoable();
           }
+          ImGui::PopID();
           // 悬停才说明这个按钮会新建一张空图。
           if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("New Graph");
+            ImGui::SetTooltip("%s", tg::ui::Tr("New Graph"));
           }
           ImGui::SameLine(0.0f, action_gap);
           // 点 Paste 把图剪贴板里的整图贴成新图；剪贴板空时禁用。
           ImGui::BeginDisabled(_graph_clipboard.empty());
+          ImGui::PushID("PasteGraphAction");
           if (ImGui::Button(kPasteGraphActionLabel,
                             ImVec2(paste_button_width, button_height))) {
             selected_node.reset();
             PasteGraphFromUi();
           }
+          ImGui::PopID();
           if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("Paste Graph");
+            ImGui::SetTooltip("%s", tg::ui::Tr("Paste Graph"));
           }
           ImGui::EndDisabled();
           PopExplorerProjectActionStyle();
@@ -194,14 +206,14 @@ inline void Ui::ShowPrimarySideBar(
       // 无工程：主侧栏空状态，文案用本仓库的 project。
       if (!has_project) {
         ImGui::Spacing();
-        ImGui::TextUnformatted(kNoProjectOpenedLabel);
+        ImGui::TextUnformatted(tg::ui::Tr(kNoProjectOpenedLabel));
         ImGui::Spacing();
-        if (ImGui::Button("Open Project...")) {
+        if (ImGui::Button(tg::ui::Tr("Open Project..."))) {
           BeginProjectPathDialog(ProjectPathAction::Open);
         }
         if (!_session.recent_roots.empty()) {
           ImGui::Spacing();
-          ImGui::TextUnformatted(kWelcomeRecentHeading);
+          ImGui::TextUnformatted(tg::ui::Tr(kWelcomeRecentHeading));
           for (std::size_t recent_index = 0;
                recent_index < _session.recent_roots.size(); ++recent_index) {
             ImGui::PushID(static_cast<int>(recent_index));
@@ -284,34 +296,35 @@ inline void Ui::ShowPrimarySideBar(
             selected_node.reset();
             _focus.ClearNodeSelection();
             // 选 New Node 才记下目标图，稍后打开种类列表。
-            if (ImGui::MenuItem("New Node")) {
+            if (ImGui::MenuItem(tg::ui::Tr("New Node"))) {
               RequestOpenPickNodeKind(graph_index);
             }
             ImGui::Separator();
             // 剪切/删除/粘贴改图列表，遍历结束后再执行，避免边扫边改。
-            if (ImGui::MenuItem("Cut")) {
+            if (ImGui::MenuItem(tg::ui::Tr("Cut"))) {
               _graph_pending_remove = graph;
               _graph_pending_cut = true;
             }
-            if (ImGui::MenuItem("Copy")) {
+            if (ImGui::MenuItem(tg::ui::Tr("Copy"))) {
               _graph_clipboard = CaptureGraph(graph);
               _graph_clipboard.was_cut = false;
             }
-            if (ImGui::MenuItem("Paste", nullptr, false,
+            if (ImGui::MenuItem(tg::ui::Tr("Paste"), nullptr, false,
                                 !_graph_clipboard.empty())) {
               _graph_paste_pending = true;
             }
             ImGui::Separator();
             // 选 Run 跑这张图（不必是当前选中的图）。
-            if (ImGui::MenuItem("Run", nullptr, false, !graph->isRunning())) {
+            if (ImGui::MenuItem(tg::ui::Tr("Run"), nullptr, false,
+                                !graph->isRunning())) {
               RunGraph(graph);
             }
             // 选 Rename 就地改图名。
-            if (ImGui::MenuItem("Rename", kEditorRenameShortcut)) {
+            if (ImGui::MenuItem(tg::ui::Tr("Rename"), kEditorRenameShortcut)) {
               BeginRenameGraph(graph);
             }
             // 选 Delete 才记下要删的图，遍历结束后再删。
-            if (ImGui::MenuItem("Delete", kEditorDeleteShortcut)) {
+            if (ImGui::MenuItem(tg::ui::Tr("Delete"), kEditorDeleteShortcut)) {
               _graph_pending_remove = graph;
               _graph_pending_cut = false;
             }
@@ -368,22 +381,23 @@ inline void Ui::ShowPrimarySideBar(
               selected_node = node;
               _focus.SelectNode(node.get());
               // 选 Cut 复制到剪贴板再删，随后结束本轮节点遍历。
-              if (ImGui::MenuItem("Cut", kEditorCutShortcut)) {
+              if (ImGui::MenuItem(tg::ui::Tr("Cut"), kEditorCutShortcut)) {
                 ApplyClipboardWithSamples(NodeClipboardCommand::Cut, graph,
                                           {SampleNode(node)}, {});
                 node_removed = true;
               }
               // 选 Copy 只写剪贴板，不改图。
-              if (ImGui::MenuItem("Copy", kEditorCopyShortcut)) {
+              if (ImGui::MenuItem(tg::ui::Tr("Copy"), kEditorCopyShortcut)) {
                 ApplyClipboardWithSamples(NodeClipboardCommand::Copy, graph,
                                           {SampleNode(node)}, {});
               }
               // 选 Rename 就地改节点名。
-              if (ImGui::MenuItem("Rename", kEditorRenameShortcut)) {
+              if (ImGui::MenuItem(tg::ui::Tr("Rename"), kEditorRenameShortcut)) {
                 BeginRenameNode(graph, node);
               }
               // 选 Delete 才从图里删掉这个节点，并结束本轮节点遍历。
-              if (ImGui::MenuItem("Delete", kEditorDeleteShortcut)) {
+              if (ImGui::MenuItem(tg::ui::Tr("Delete"),
+                                  kEditorDeleteShortcut)) {
                 DeleteSamplesFromUi(graph, {SampleNode(node)}, &selected_node);
                 node_removed = true;
               }
@@ -450,14 +464,14 @@ inline void Ui::ShowSearchSideBar(
   const std::size_t filter_buffer_size =
       _search_filter.capacity() + kTextTerminatorSize;
   ImGui::SetNextItemWidth(-FLT_MIN);
-  ImGui::InputTextWithHint("##SearchFilter", kSearchFilterHint,
+  ImGui::InputTextWithHint("##SearchFilter", tg::ui::Tr(kSearchFilterHint),
                            _search_filter.data(), filter_buffer_size,
                            ImGuiInputTextFlags_CallbackResize,
                            ResizePropertyText, &_search_filter);
   const std::vector<SearchHit> hits =
       CollectSearchHits(graphs, _search_filter);
   if (!_search_filter.empty() && hits.empty()) {
-    ImGui::TextDisabled("%s", kSearchEmptyLabel);
+    ImGui::TextDisabled("%s", tg::ui::Tr(kSearchEmptyLabel));
     return;
   }
   for (std::size_t hit_index = 0; hit_index < hits.size(); ++hit_index) {
@@ -527,7 +541,7 @@ inline void Ui::DrawRenameInput() {
   if (enter_pressed && taken) {
     _rename_focus = true;
     if (item_hovered || item_focused) {
-      ImGui::SetTooltip("%s", RenameTakenHint());
+      ImGui::SetTooltip("%s", tg::ui::Tr(RenameTakenHint()));
     }
     return;
   }
@@ -547,6 +561,6 @@ inline void Ui::DrawRenameInput() {
   }
   // 悬停或聚焦在撞名输入框上时提示原因。
   if (taken && (item_hovered || item_focused)) {
-    ImGui::SetTooltip("%s", RenameTakenHint());
+    ImGui::SetTooltip("%s", tg::ui::Tr(RenameTakenHint()));
   }
 }

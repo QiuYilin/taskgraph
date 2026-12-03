@@ -65,6 +65,17 @@ include(CTest)
 
 add_subdirectory(core)
 
+# Ui 资源复制助手：examples 先于 ui 加入，函数必须在这里先可见。
+if(NOT COMMAND taskgraph_ui_copy_assets)
+  function(taskgraph_ui_copy_assets target)
+    add_custom_command(TARGET ${target} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_directory
+              "${PROJECT_SOURCE_DIR}/ui/imgui/assets"
+              "$<TARGET_FILE_DIR:${target}>/assets"
+      COMMENT "Copy taskgraph Ui assets next to ${target}")
+  endfunction()
+endif()
+
 if(BUILD_TESTING)
   add_subdirectory(tests)
 endif()

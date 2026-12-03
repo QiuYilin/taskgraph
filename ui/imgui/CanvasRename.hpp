@@ -1,5 +1,6 @@
 #pragma once
 
+#include "I18n.hpp"
 #include "UiScale.hpp"
 
 // 画布节点改名弹窗。
@@ -13,7 +14,7 @@ inline void Ui::ShowCanvasRenamePopup() {
   if (!ImGui::BeginPopup("Canvas Node Rename")) {
     return;
   }
-  ImGui::TextUnformatted("Rename Node");
+  ImGui::TextUnformatted(tg::ui::Tr("Rename Node"));
   constexpr std::size_t kTextTerminatorSize = 1;
   const std::size_t text_buffer_size =
       _canvas_rename_buffer.capacity() + kTextTerminatorSize;
@@ -39,17 +40,17 @@ inline void Ui::ShowCanvasRenamePopup() {
       ResizePropertyText, &_canvas_rename_buffer);
   if (taken) {
     ImGui::PopStyleColor();
-    ImGui::TextUnformatted("Name already exists in this graph");
+    ImGui::TextUnformatted(tg::ui::Tr("Name already exists in this graph"));
   }
   if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
     CancelCanvasRename();
     ImGui::CloseCurrentPopup();
-  } else if ((enter || ImGui::Button("OK")) && !empty && !taken) {
+  } else if ((enter || ImGui::Button(tg::ui::Tr("OK"))) && !empty && !taken) {
     CommitCanvasRename();
     ImGui::CloseCurrentPopup();
   } else {
     ImGui::SameLine();
-    if (ImGui::Button("Cancel")) {
+    if (ImGui::Button(tg::ui::Tr("Cancel"))) {
       CancelCanvasRename();
       ImGui::CloseCurrentPopup();
     }

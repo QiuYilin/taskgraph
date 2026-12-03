@@ -5,6 +5,10 @@ set(HPP_HEADER_FILES
     UiBase.hpp
     Ui.hpp
     UiWidgets.hpp
+    I18n.hpp
+    NodeHelp.hpp
+    NodeDescription.hpp
+    UiFonts.hpp
     ActivityIcons.hpp
     IdentityCanvas.hpp
     ActivityBar.hpp
@@ -53,6 +57,12 @@ target_link_libraries(${component} INTERFACE
     OpenGL::GL
     nlohmann_json::nlohmann_json
     )
+
+# Ui 资源（中文字体及其许可）安装到包内，供下游 taskgraph_ui_copy_assets 复制。
+install(DIRECTORY assets/
+  DESTINATION ${INSTALL_CMAKEDIR}/assets
+  COMPONENT ${component}
+  )
 
 ###############
 # Installation

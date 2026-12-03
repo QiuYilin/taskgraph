@@ -7,7 +7,6 @@ add_executable(simple-ui main.cpp
                          "${simple_core_dir}/AddNode.cpp"
                          "${simple_core_dir}/CastNode.hpp"
                          "${simple_core_dir}/DoubleNode.hpp"
-                         "${simple_core_dir}/GainNode.hpp"
                          "${simple_core_dir}/LabelNode.hpp"
                          "${simple_core_dir}/IntNode.hpp"
                          "${simple_core_dir}/IntNode.cpp"
@@ -25,3 +24,6 @@ add_custom_command(
           "$<TARGET_FILE_DIR:simple-ui>/demo-project"
   COMMENT "Copy simple-ui demo-project next to executable"
 )
+
+# 复制 Ui assets（中文字体与许可）到可执行文件旁。
+taskgraph_ui_copy_assets(simple-ui)

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "I18n.hpp"
 #include "UiScale.hpp"
 
 // 编辑区画布：节点、引脚、连线和画布菜单。
@@ -326,8 +327,8 @@ inline void Ui::ShowFlowCanvas() {
       if (_pin_context_port != nullptr &&
           _pin_context_port->node != nullptr &&
           !_pin_context_port->is_output) {
-        // 菜单用英文：当前字体无中文 glyph，中文会显示成问号。
-        if (ImGui::MenuItem("Convert to Property")) {
+        // 菜单文案跟随界面语言；ID 仍是 MenuItem 自己的字符串。
+        if (ImGui::MenuItem(tg::ui::Tr("Convert to Property"))) {
           auto owned = _pin_context_port->node->shared_from_this();
           ConvertInputPresentation(graphs[_focus.selected_graph_index()],
                                    owned, _pin_context_port->index,
@@ -343,18 +344,18 @@ inline void Ui::ShowFlowCanvas() {
       const std::shared_ptr<tg::Graph> menu_graph =
           graphs[_focus.selected_graph_index()];
       const tg::NodePose menu_anchor = ScreenMouseCanvasPose();
-      if (ImGui::MenuItem("Cut", kEditorCutShortcut)) {
+      if (ImGui::MenuItem(tg::ui::Tr("Cut"), kEditorCutShortcut)) {
         ApplyClipboardCommand(NodeClipboardCommand::Cut, menu_graph,
                                     _canvas_menu_node, menu_anchor);
       }
-      if (ImGui::MenuItem("Copy", kEditorCopyShortcut)) {
+      if (ImGui::MenuItem(tg::ui::Tr("Copy"), kEditorCopyShortcut)) {
         ApplyClipboardCommand(NodeClipboardCommand::Copy, menu_graph,
                                     _canvas_menu_node, menu_anchor);
       }
-      if (ImGui::MenuItem("Rename")) {
+      if (ImGui::MenuItem(tg::ui::Tr("Rename"))) {
         BeginCanvasRename(menu_graph, _canvas_menu_node);
       }
-      if (ImGui::MenuItem("Delete", kEditorDeleteShortcut)) {
+      if (ImGui::MenuItem(tg::ui::Tr("Delete"), kEditorDeleteShortcut)) {
         DeleteEditorNodes(menu_graph, _canvas_menu_node);
       }
       ImGui::EndPopup();
@@ -363,10 +364,10 @@ inline void Ui::ShowFlowCanvas() {
     }
     if (ImGui::BeginPopup("Canvas Background Menu")) {
       // 与 Explorer / Qt 一致：空白右键先 New Node 再 Paste。
-      if (ImGui::MenuItem("New Node", kEditorNewNodeShortcut)) {
+      if (ImGui::MenuItem(tg::ui::Tr("New Node"), kEditorNewNodeShortcut)) {
         RequestOpenPickNodeKind(_focus.selected_graph_index());
       }
-      if (ImGui::MenuItem("Paste", kEditorPasteShortcut, false,
+      if (ImGui::MenuItem(tg::ui::Tr("Paste"), kEditorPasteShortcut, false,
                           !_node_clipboard.empty())) {
         ApplyClipboardCommand(
             NodeClipboardCommand::Paste, graphs[_focus.selected_graph_index()],

@@ -10,3 +10,6 @@ find_package(taskgraph CONFIG REQUIRED COMPONENTS Core Ui)
 
 add_executable(taskgraph_install_consumer main.cpp)
 target_link_libraries(taskgraph_install_consumer PRIVATE taskgraph::Ui)
+
+# 验证安装包导出的 Ui assets 复制助手可直接调用。
+taskgraph_ui_copy_assets(taskgraph_install_consumer)

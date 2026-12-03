@@ -574,6 +574,49 @@ TEST(Project, TypedRegistrationCaption) {
       << "empty factory caption still uses the type id";
 }
 
+TEST(Project, NodeTypeTextRegistration) {
+  constexpr const char* kDescriptionEn = "Adds two integers.";
+  constexpr const char* kDescriptionZh = "两个整数相加。";
+  constexpr const char* kDocumentationUrl = "https://example.test/add#details";
+
+  tg::Controller controller;
+  controller.registerNodeType<KindCaptionNode>();
+  const tg::NodeTypeInfo* plain =
+      FindNodeType(controller, KindCaptionNode::kTypeId);
+  ASSERT_NE(plain, nullptr) << "typed registration listed";
+  EXPECT_TRUE(plain->text.category_zh.empty()) << "text defaults empty";
+  EXPECT_TRUE(plain->text.description_en.empty()) << "text defaults empty";
+  EXPECT_TRUE(plain->text.documentation_url.empty()) << "text defaults empty";
+
+  tg::NodeTypeText text;
+  text.category_zh = "数学";
+  text.description_en = kDescriptionEn;
+  text.description_zh = kDescriptionZh;
+  text.documentation_url = kDocumentationUrl;
+  controller.registerNodeType<KindCaptionNode>("Custom", "Math", text);
+  const tg::NodeTypeInfo* updated =
+      FindNodeType(controller, KindCaptionNode::kTypeId);
+  ASSERT_NE(updated, nullptr) << "re-registration keeps the kind";
+  EXPECT_EQ(updated->caption, "Custom") << "caption updated";
+  EXPECT_EQ(updated->category, "Math") << "category updated";
+  EXPECT_EQ(updated->text.category_zh, "数学") << "category_zh updated";
+  EXPECT_EQ(updated->text.description_en, kDescriptionEn)
+      << "description_en updated";
+  EXPECT_EQ(updated->text.description_zh, kDescriptionZh)
+      << "description_zh updated";
+  EXPECT_EQ(updated->text.documentation_url, kDocumentationUrl)
+      << "documentation_url updated";
+
+  controller.registerNodeType("SourceNode",
+                              [] { return std::make_shared<SourceNode>(); },
+                              "Source", "Math", text);
+  const tg::NodeTypeInfo* factory_overload =
+      FindNodeType(controller, "SourceNode");
+  ASSERT_NE(factory_overload, nullptr) << "factory overload listed";
+  EXPECT_EQ(factory_overload->text.description_en, kDescriptionEn)
+      << "factory overload carries text";
+}
+
 class StringConfigNode : public tg::Node {
  public:
   StringConfigNode() {

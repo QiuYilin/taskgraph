@@ -105,10 +105,13 @@ TEST(WorkbenchDockingModel, MaximizedHasNoSplitsAndOnlyTargetWindows) {
       << "maximized properties does not split";
 
   specs = MakeWorkbenchDockableSpecs(properties, panels);
-  ASSERT_EQ(specs.size(), 1u);
+  ASSERT_EQ(specs.size(), 2u) << "properties and description tabs";
   EXPECT_EQ(specs[0].label, kPropertiesWindowLabel);
   EXPECT_EQ(specs[0].dock_space_name, kMainDockSpaceName);
   EXPECT_TRUE(specs[0].panel_id.empty());
+  EXPECT_EQ(specs[1].label, kNodeDescriptionWindowLabel);
+  EXPECT_EQ(specs[1].dock_space_name, kMainDockSpaceName);
+  EXPECT_TRUE(specs[1].panel_id.empty());
 }
 
 TEST(WorkbenchDockingModel, RatiosFallbackAndClamp) {
@@ -135,18 +138,21 @@ TEST(WorkbenchDockingModel, DockableSpecsMatchBeginNames) {
   const std::vector<WorkbenchDockableSpec> specs =
       MakeWorkbenchDockableSpecs(state, panels);
 
-  ASSERT_EQ(specs.size(), 5u) << "project, canvas, properties, two panels";
+  ASSERT_EQ(specs.size(), 6u)
+      << "project, canvas, properties, description, two panels";
   EXPECT_EQ(specs[0].label, kProjectWindowLabel);
   EXPECT_EQ(specs[0].dock_space_name, kPrimarySidebarDockSpaceName);
   EXPECT_EQ(specs[1].label, kCanvasWindowLabel);
   EXPECT_EQ(specs[1].dock_space_name, kMainDockSpaceName);
   EXPECT_EQ(specs[2].label, kPropertiesWindowLabel);
   EXPECT_EQ(specs[2].dock_space_name, kPropertiesDockSpaceName);
+  EXPECT_EQ(specs[3].label, kNodeDescriptionWindowLabel);
+  EXPECT_EQ(specs[3].dock_space_name, kPropertiesDockSpaceName);
   // 面板按 order 稳定排序。
-  EXPECT_EQ(specs[3].label, "Output###output");
-  EXPECT_EQ(specs[3].dock_space_name, kPanelDockSpaceName);
-  EXPECT_EQ(specs[4].label, "Late###late");
+  EXPECT_EQ(specs[4].label, "Output###output");
   EXPECT_EQ(specs[4].dock_space_name, kPanelDockSpaceName);
+  EXPECT_EQ(specs[5].label, "Late###late");
+  EXPECT_EQ(specs[5].dock_space_name, kPanelDockSpaceName);
 }
 
 TEST(WorkbenchDockingModel, HiddenRegionsDropSpecs) {
@@ -195,9 +201,10 @@ TEST(WorkbenchDockingModel, DuplicateOrderKeepsInsertionOrder) {
   const std::vector<WorkbenchDockableSpec> specs =
       MakeWorkbenchDockableSpecs(state, panels);
 
-  ASSERT_EQ(specs.size(), 6u) << "project, canvas, properties, three panels";
+  ASSERT_EQ(specs.size(), 7u)
+      << "project, canvas, properties, description, three panels";
   // 同 order 时 stable_sort 保留注册顺序：c(0)、b(1)、a(1)。
-  EXPECT_EQ(specs[3].label, "C###c");
-  EXPECT_EQ(specs[4].label, "B###b");
-  EXPECT_EQ(specs[5].label, "A###a");
+  EXPECT_EQ(specs[4].label, "C###c");
+  EXPECT_EQ(specs[5].label, "B###b");
+  EXPECT_EQ(specs[6].label, "A###a");
 }

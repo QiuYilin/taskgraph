@@ -201,9 +201,10 @@ const std::vector<std::shared_ptr<Graph>>& Controller::getGraphs() const {
 }
 
 void Controller::registerNodeType(std::string type_id, NodeFactory factory,
-                                  std::string caption, std::string category) {
+                                  std::string caption, std::string category,
+                                  NodeTypeText text) {
   _node_registry.add(std::move(type_id), std::move(factory),
-                     std::move(caption), std::move(category));
+                     std::move(caption), std::move(category), std::move(text));
 }
 
 bool Controller::hasNodeType(const std::string& type_id) const {
