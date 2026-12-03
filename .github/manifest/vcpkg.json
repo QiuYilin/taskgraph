@@ -28,6 +28,14 @@
                     "name": "imgui-node-editor",
                     "version>=": "0.9.3"
                 },
+                {
+                    "name": "hello-imgui",
+                    "version>=": "1.92.901",
+                    "features": [
+                        "glfw-binding",
+                        "opengl3-binding"
+                    ]
+                },
                 "portable-file-dialogs"
             ]
         },

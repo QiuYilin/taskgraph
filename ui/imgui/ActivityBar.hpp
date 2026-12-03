@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ThemeStyle.hpp"
+#include "UiScale.hpp"
 #include "ActivityIcons.hpp"
 #include "WorkbenchParts.hpp"
 
@@ -44,7 +45,7 @@ inline void DrawActivityBar(const ActivityBarContext& context) {
       ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_NoBringToFrontOnFocus;
   if (ImGui::Begin(kActivityBarWindowName, nullptr, activity_flags)) {
     constexpr float kActivityActiveBorderEpx = 2.0f;
-    const float ui_scale = ImGui::GetStyle().FontScaleMain;
+    const float ui_scale = UiScale();
     const float cell = kActivityBarWidthEpx * ui_scale;
     const float icon = kActivityIconEpx * ui_scale;
     const ImVec2 clip_min = ImGui::GetWindowPos();

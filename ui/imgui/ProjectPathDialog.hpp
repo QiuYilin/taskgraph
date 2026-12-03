@@ -1,5 +1,7 @@
 #pragma once
 
+#include "UiScale.hpp"
+
 // 工程路径模态。由 Update 直接 BeginPopupModal。
 
 inline void Ui::ShowProjectPathDialog() {
@@ -26,7 +28,7 @@ inline void Ui::ShowProjectPathDialog() {
     ImGui::SetKeyboardFocusHere();
     _path_focus = false;
   }
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   const float browse_width = ButtonWidth(kBrowseActionLabel);
   const float path_input_width = kProjectPathInputWidthEpx * ui_scale -
                                  browse_width -

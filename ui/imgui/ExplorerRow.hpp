@@ -3,6 +3,7 @@
 // 主侧栏树行：底色、缩进线、chevron，以及点击落在箭头还是行上。
 #include "Theme.hpp"
 #include "ThemeStyle.hpp"
+#include "UiScale.hpp"
 
 #include <imgui.h>
 
@@ -15,7 +16,7 @@ static void DrawExplorerRowBackground(ImDrawList* draw, const ImVec2& row_min,
                                       bool window_focused,
                                       const ExplorerTreePalette& palette) {
   constexpr float kHalfSpan = 0.5f;
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   // 选中底跟随窗口焦点，未聚焦时用非活动选中色。
   if (selected) {
     draw->AddRectFilled(row_min, row_max,
@@ -38,7 +39,7 @@ static void DrawExplorerRowBackground(ImDrawList* draw, const ImVec2& row_min,
 // 画细线 chevron：展开朝下，收起朝右。
 static void DrawExplorerChevron(ImDrawList* draw, const ImVec2& center,
                                 bool open, ImU32 color) {
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   const float arm = kExplorerChevronArmEpx * ui_scale;
   const float depth = kExplorerChevronDepthEpx * ui_scale;
   const float stroke = kExplorerChevronStrokeEpx * ui_scale;
@@ -59,7 +60,7 @@ static void DrawExplorerRowText(ImDrawList* draw, const ImVec2& pos,
                                 const ImVec2& clip_max, const char* text,
                                 ImU32 color) {
   const float font_size =
-      kExplorerTreeFontSizeEpx * ImGui::GetStyle().FontScaleMain;
+      kExplorerTreeFontSizeEpx * UiScale();
   draw->PushClipRect(pos, clip_max, true);
   draw->AddText(ImGui::GetFont(), font_size, pos, color, text);
   draw->PopClipRect();
@@ -70,7 +71,7 @@ static ExplorerRowAction ShowExplorerRow(const char* id, const char* label,
                                          int depth, bool selected,
                                          bool has_chevron, bool open) {
   constexpr float kHalfSpan = 0.5f;
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   const float row_height = kExplorerTreeRowHeightEpx * ui_scale;
   const ImVec2 row_min = ImGui::GetCursorScreenPos();
   const float row_width = ImGui::GetContentRegionAvail().x;

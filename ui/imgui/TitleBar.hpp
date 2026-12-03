@@ -1,5 +1,7 @@
 #pragma once
 
+#include "UiScale.hpp"
+
 #include <imgui.h>
 
 // 标题栏：菜单栏、命令中心、窗口按钮。
@@ -28,8 +30,8 @@ inline bool DrawCaptionButton(const char* id, CaptionGlyph glyph,
   constexpr float kHalfSpan = 0.5f;
   const ImU32 glyph_color = ImGui::GetColorU32(ImGuiCol_Text);
   const ImVec2 center((min.x + max.x) * kHalfSpan, (min.y + max.y) * kHalfSpan);
-  const float half = kCaptionGlyphHalfEpx * ImGui::GetStyle().FontScaleMain;
-  const float offset = kCaptionRestoreOffsetEpx * ImGui::GetStyle().FontScaleMain;
+  const float half = kCaptionGlyphHalfEpx * UiScale();
+  const float offset = kCaptionRestoreOffsetEpx * UiScale();
   // 最小化画一条横线。
   if (glyph == CaptionGlyph::Minimize) {
     draw->AddLine(ImVec2(center.x - half, center.y),
@@ -63,7 +65,7 @@ inline bool DrawCaptionButton(const char* id, CaptionGlyph glyph,
 inline void Ui::ShowWindowTitleBar(
     const std::vector<std::shared_ptr<tg::Graph>>& graphs) {
   const ImGuiViewport* viewport = ImGui::GetMainViewport();
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   const float title_bar_height = kTitleBarHeightEpx * ui_scale;
   const float caption_width =
       kWindowCaptionButtonWidthEpx * ui_scale *
@@ -114,9 +116,9 @@ inline void Ui::ShowWindowTitleBar(
     ImGui::Separator();
     if (ImGui::BeginMenu("Preferences")) {
       if (ImGui::BeginMenu("Theme")) {
-        for (const Theme& theme : ::AvailableThemes()) {
-          const bool selected = theme.id == ::CurrentThemeId();
-          // 点当前主题不重复写会话。
+        for (const Theme& theme : AvailableThemes()) {
+          const bool selected = theme.id == ActiveThemeId();
+          // 点当前主题不重复应用。
           if (ImGui::MenuItem(theme.display_name.c_str(), nullptr, selected)) {
             SetTheme(theme.id);
           }
@@ -224,6 +226,9 @@ inline void Ui::ShowWindowTitleBar(
       ExecuteCommand("view.toggleStatusBar");
     }
     ImGui::Separator();
+    if (ImGui::MenuItem("Reset Layout")) {
+      ExecuteCommand("view.resetLayout");
+    }
     if (ImGui::MenuItem("Show Type Names")) {
       ExecuteCommand("editor.showTypeNames");
     }

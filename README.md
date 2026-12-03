@@ -8,7 +8,7 @@
 
 A C++17 wrapper around [taskflow](https://github.com/taskflow/taskflow) for data-flow graphs, with an optional workbench built on ImGui or Qt. Its main purpose is to make algorithms that break down into operator pipelines easier to write and debug: every operator is a typed node, an edge is a binding, and the whole pipeline can be edited, inspected and run as a graph.
 
-It can also be seen as an integration of a few awesome C++ projects: taskflow for scheduling, and for the workbench either ImGui with imgui-node-editor or Qt with QtNodes.
+It can also be seen as an integration of a few awesome C++ projects: taskflow for scheduling, and for the workbench either ImGui (run through Hello ImGui) with imgui-node-editor or Qt with QtNodes.
 
 Taskgraph currently satisfies ANF and acyclic term graphs: a graph is a first-order, single-assignment, acyclic term. An edge is a binding. One `run` computes the term's value.
 
@@ -18,7 +18,7 @@ Taskgraph currently satisfies ANF and acyclic term graphs: a graph is a first-or
 | --- | --- | --- |
 | `core/` | `taskgraph::Core` | `Controller`, `Graph`, `Node`, node data, project I/O and logging; no UI dependencies. |
 | `ui/model/` | `taskgraph::UiModel` | Header-only, backend-neutral state shared by both workbenches: session, themes, explorer/edits/clipboard logic, path dialog. |
-| `ui/imgui/` | `taskgraph::Ui` | ImGui workbench: docking plus an imgui-node-editor canvas. |
+| `ui/imgui/` | `taskgraph::Ui` | ImGui workbench on Hello ImGui: docking plus an imgui-node-editor canvas. |
 | `ui/qt/` | `taskgraph::Ui` | Qt workbench: Qt 6 widgets, a QtNodes canvas, and a Qt-Advanced-Docking-System shell. |
 | `examples/` | — | `simple-core`, `simple-ui` (ImGui), `simple-qt` (Qt). |
 | `tests/` | — | `core/` (gtest), `ui/` (gtest, ImGui only), `qt/` (QtTest). |
@@ -44,7 +44,7 @@ vcpkg install taskflow spdlog nlohmann-json gtest
 `TASKGRAPH_UI=imgui` (the default) additionally needs:
 
 ```
-vcpkg install imgui[glfw-binding,opengl3-binding,docking-experimental] opengl imgui-node-editor portable-file-dialogs
+vcpkg install imgui[glfw-binding,opengl3-binding,docking-experimental] opengl imgui-node-editor hello-imgui[glfw-binding,opengl3-binding] portable-file-dialogs
 ```
 
 `TASKGRAPH_UI=qt` additionally needs:
@@ -142,11 +142,11 @@ int main() {
 
 Same `tg::Controller`: register kinds and open a project on **core**, then wrap with `Ui` and `Run()` for the workbench. Two backends share the same core and models; the interaction details for both are in [`docs/ui.md`](docs/ui.md). Run in the workbench only starts the current graph and returns to the event loop. `tryRun` still waits until that graph finishes. A graph that is still running cannot be edited; other graphs can run at the same time. The next paint shows a node's output in Monitor once that node's task returns.
 
-![simple-ui example (ImGui build)](docs/images/simple-ui.gif)
+![simple-ui example (ImGui build)](docs/images/simple-ui.png)
 
 ### ImGui build
 
-The default backend: a docking workbench with an activity bar, Explorer/Search, an imgui-node-editor canvas, the Properties table, the Output panel, and the Dark / Light themes. Its dependencies are lightweight — imgui, imgui-node-editor, and GLFW/OpenGL — so it does not pull in a full widget toolkit like the Qt build. They are also permissively licensed (MIT/zlib), so there is no LGPL/GPL obligation or commercial Qt license to work around.
+The default backend: a docking workbench on Hello ImGui with an activity bar, Explorer/Search, an imgui-node-editor canvas, the Properties table, the Output panel, and the Dark / Light themes. Its dependencies are lightweight — Hello ImGui, imgui, imgui-node-editor, and GLFW/OpenGL — so it does not pull in a full widget toolkit like the Qt build. They are also permissively licensed (MIT/zlib/OFL), so there is no LGPL/GPL obligation or commercial Qt license to work around.
 
 ```
 #include "taskgraph/taskgraph.hpp"
@@ -190,4 +190,4 @@ int main(int argc, char** argv) {
 
 ### Why two UI backends
 
-One reason for writing two is to show that the core is not tied to any UI framework: `taskgraph::Core` has no UI dependency, and both backends are just observers over the same models. ImGui's immediate mode makes UI code easy to keep refining with AI: the frame is rebuilt from the current state every time, so a change stays local and shows up at once. The Qt build follows model/view, and the latest QtNodes supports MVD. With that separation, AI can implement and extend the UI very quickly. For reuse, the ImGui frontend uses specs and adapters over native `ImGui::Begin` windows (panels, monitors, and view windows) and a native tab bar for editor tabs. Qt uses object-oriented MVD (model / view / delegate) for the workbench, and ADS docks for Monitor windows.
+One reason for writing two is to show that the core is not tied to any UI framework: `taskgraph::Core` has no UI dependency, and both backends are just observers over the same models. ImGui's immediate mode makes UI code easy to keep refining with AI: the frame is rebuilt from the current state every time, so a change stays local and shows up at once. The Qt build follows model/view, and the latest QtNodes supports MVD. With that separation, AI can implement and extend the UI very quickly. For reuse, the ImGui frontend runs on Hello ImGui and uses specs and adapters over native `ImGui::Begin` windows (panels, monitors, and view windows) and a native tab bar for editor tabs. Qt uses object-oriented MVD (model / view / delegate) for the workbench, and ADS docks for Monitor windows.

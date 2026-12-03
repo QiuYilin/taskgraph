@@ -3,6 +3,7 @@
 #include "MonitorSources.hpp"
 #include "MonitorWorkspace.hpp"
 #include "ThemeStyle.hpp"
+#include "UiScale.hpp"
 #include "UiWidgets.hpp"
 
 #include <imgui.h>
@@ -220,7 +221,7 @@ inline void PruneMonitorRuntime(MonitorWindowsState& windows_state,
 inline MonitorWorkspaceActions ShowMonitorWindows(
     MonitorWindowsState& windows_state, MonitorWindowsHost& host) {
   MonitorWorkspaceActions out;
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   const ImVec2 default_size(kFloatingWindowDefaultWidthEpx * ui_scale,
                             kFloatingWindowDefaultHeightEpx * ui_scale);
   ScreenRect first_use;

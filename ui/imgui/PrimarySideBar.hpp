@@ -1,5 +1,7 @@
 #pragma once
 
+#include "UiScale.hpp"
+
 // 主侧栏：Explorer 树和 Search。
 #include "ExplorerRow.hpp"
 
@@ -27,7 +29,7 @@ inline void Ui::ShowPrimarySideBar(
       constexpr const char* kNewGraphActionLabel = "+ Graph";
       constexpr const char* kPasteGraphActionLabel = "+ Paste";
       constexpr float kHalfSpan = 0.5f;
-      const float ui_scale = ImGui::GetStyle().FontScaleMain;
+      const float ui_scale = UiScale();
       const float header_height = kEditorTabHeightEpx * ui_scale;
       const float header_pad_x = kEditorTabHorizontalPaddingEpx * ui_scale;
       const float project_row_height = ImGui::GetFrameHeight();
@@ -440,7 +442,7 @@ inline void Ui::ShowPrimarySideBar(
 inline void Ui::ShowSearchSideBar(
     const std::vector<std::shared_ptr<tg::Graph>>& graphs) {
   constexpr std::size_t kTextTerminatorSize = 1;
-  const float margin = kSurfaceTextMarginEpx * ImGui::GetStyle().FontScaleMain;
+  const float margin = kSurfaceTextMarginEpx * UiScale();
   ImGui::SetCursorPosX(ImGui::GetCursorPosX() + margin);
   if (_search_filter.capacity() < kPickNodeKindFilterMinCapacity) {
     _search_filter.reserve(kPickNodeKindFilterMinCapacity);

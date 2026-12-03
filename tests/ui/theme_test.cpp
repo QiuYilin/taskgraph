@@ -3,6 +3,7 @@
 
 #include "Theme.hpp"
 #include "ThemeStyle.hpp"
+#include "HelloImGuiThemeAdapter.hpp"
 
 #include <gtest/gtest.h>
 
@@ -162,4 +163,34 @@ TEST(Theme, Tokens) {
   EXPECT_TRUE(SameColor(AsColor(style.Colors[ImGuiCol_TabSelectedOverline]),
                         dark->tokens.tab_active_border_top))
       << "dark tab overline applied";
+}
+
+TEST(Theme, HelloImGuiAdapterMapsAccentAndColors) {
+  ImGuiStyle style;
+  style.Colors[ImGuiCol_Text] = ImVec4(0.8f, 0.8f, 0.8f, 1.0f);
+  style.Colors[ImGuiCol_WindowBg] = ImVec4(0.1f, 0.1f, 0.1f, 1.0f);
+
+  const Theme dark = hello_theme::BuildTheme(hello_theme::kDarkThemeId, style);
+  EXPECT_EQ(dark.id, "dark-modern") << "adapter keeps dark theme id";
+  EXPECT_TRUE(SameColor(dark.tokens.editor_background,
+                        Color{0.1f, 0.1f, 0.1f, 1.0f}))
+      << "adapter reads editor background from ImGuiCol_WindowBg";
+  EXPECT_TRUE(SameColor(dark.tokens.editor_foreground,
+                        Color{0.8f, 0.8f, 0.8f, 1.0f}))
+      << "adapter reads editor foreground from ImGuiCol_Text";
+  EXPECT_TRUE(SameColor(dark.tokens.editor_type_foreground,
+                        theme_detail::Rgb255(78, 201, 176)))
+      << "dark type accent is fixed";
+
+  const Theme light =
+      hello_theme::BuildTheme(hello_theme::kLightThemeId, style);
+  EXPECT_TRUE(SameColor(light.tokens.editor_type_foreground,
+                        theme_detail::Rgb255(38, 127, 153)))
+      << "light type accent is fixed";
+
+  EXPECT_TRUE(hello_theme::IsKnownThemeId("light-modern"));
+  EXPECT_FALSE(hello_theme::IsKnownThemeId("darcula"));
+  EXPECT_STREQ(
+      hello_theme::IdOfTheme(ImGuiTheme::ImGuiTheme_ImGuiColorsLight),
+      "light-modern");
 }

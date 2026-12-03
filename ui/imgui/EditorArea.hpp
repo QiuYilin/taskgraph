@@ -1,5 +1,7 @@
 #pragma once
 
+#include "UiScale.hpp"
+
 // 编辑区窗口：页签栏，以及 Welcome、快捷键和没有页签时的空状态。画布另见 FlowCanvas.hpp。
 
 // 在编辑区没有打开页签时居中显示引导。
@@ -39,7 +41,7 @@ inline void Ui::ShowEmptyEditorPrompt() {
 
 // 编辑区快捷键页：过滤框在内容顶部，下面三列。不另做工具栏。
 inline void Ui::ShowKeyboardShortcutsPage() {
-  const float ui_scale = ImGui::GetStyle().FontScaleMain;
+  const float ui_scale = UiScale();
   const float margin = kSurfaceTextMarginEpx * ui_scale;
   const ImVec2 origin = ImGui::GetCursorScreenPos();
   ImGui::SetCursorScreenPos(ImVec2(origin.x + margin, origin.y + margin));

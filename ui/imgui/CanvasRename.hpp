@@ -1,5 +1,7 @@
 #pragma once
 
+#include "UiScale.hpp"
+
 // 画布节点改名弹窗。
 
 inline void Ui::ShowCanvasRenamePopup() {
@@ -17,7 +19,7 @@ inline void Ui::ShowCanvasRenamePopup() {
       _canvas_rename_buffer.capacity() + kTextTerminatorSize;
   constexpr float kCanvasRenameWidthEpx = 220.0f;
   ImGui::SetNextItemWidth(kCanvasRenameWidthEpx *
-                          ImGui::GetStyle().FontScaleMain);
+                          UiScale());
   if (_canvas_rename_focus) {
     ImGui::SetKeyboardFocusHere();
     _canvas_rename_focus = false;

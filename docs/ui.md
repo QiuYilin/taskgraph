@@ -1,14 +1,14 @@
 # 界面说明
 
-`Ui::Run()` 打开一套工作台，两个后端共用 core 与 `ui/model`。界面字符串用英文。本文先写 **ImGui 版**（默认后端），再写 **Qt 版**。
+`Ui::Run()` 打开一套工作台，两个后端共用 core 与 `ui/model`。界面字符串用英文。本文先写 **ImGui 版**（默认后端，运行在 Hello ImGui 上），再写 **Qt 版**。
 
-工程是目录：`project.json`、`graphs/`、`assets/`。工程内路径存相对路径；会话在用户配置目录的 `taskgraph/session.json`。`simple-ui` 与 `simple-qt` 都把源码里的 `demo-project` 复制到可执行文件旁再打开，改图不会弄脏仓库。
+工程是目录：`project.json`、`graphs/`、`assets/`。工程内路径存相对路径；业务会话在用户配置目录的 `taskgraph/session.json`。ImGui 版的窗口几何、停靠布局和主题由 Hello ImGui 写在当前工作目录的 `imgui.ini`。`simple-ui` 与 `simple-qt` 都把源码里的 `demo-project` 复制到可执行文件旁再打开，改图不会弄脏仓库。
 
 一个工程可以有多张 graph。节点属于创建它的那张 graph。种类要先 `registerNodeType`，编辑区里的新建、打开工程和粘贴都走这份登记；界面名默认去掉 type id 末尾的 `Node`，显式 caption 原样使用。怎么建工程、怎么 `run`，见仓库根目录的 README。
 
 # ImGui 版
 
-分区从外到内是：标题栏、活动栏、主侧栏、编辑区、辅助侧栏、面板、状态栏。主题是 **Dark** 或 **Light**，色值来自随仓库附带的主题 JSON。
+分区从外到内是：标题栏、活动栏、主侧栏、编辑区、辅助侧栏、面板、状态栏。窗口、ImGui 上下文和渲染循环交给 Hello ImGui（GLFW + OpenGL3）；无边框窗口的拖动、边缘缩放和铺满工作区仍由自绘标题栏负责。主题是 **Dark** 或 **Light**，使用 Hello ImGui 的 ImGuiColorsDark / ImGuiColorsLight；自绘区域继续读 `ThemeTokens`，通用色从已应用的 `ImGuiStyle` 反推，画布类型色和活动栏强调色用固定的 Dark / Light 强调表补全。
 
 ```text
 ┌──────────────────────────────────────────────────────────────┐
@@ -26,15 +26,17 @@
 
 活动栏在主侧栏左边。主侧栏、编辑区、辅助侧栏、面板停在活动栏右边、状态栏上面。标题栏和状态栏通栏。活动栏和状态栏不进停靠，每帧按矩形摆放。停靠区第一次按整窗宽度的 2/12 给主侧栏，辅助侧栏在右侧，面板占编辑列高度的 1/4。拖过之后以停靠布局为准。
 
+主工作台停靠用 Hello ImGui 的声明式 `DockingSplit` / `DockableWindow` 描述，每次启动按 12 栏重建，不吃 `imgui.ini` 里的旧停靠；浮动窗口的位置和大小仍由 `imgui.ini` 记住。隐藏区域不进 dockable 列表，重新显示时重建并聚焦对应页签。声明式拆分实际没变时不整棵重建，避免把用户停进工作区的 Monitor / 独立窗口弹成浮动；切换活动栏只重算边距，不重置停靠。空闲且没有图在跑时 Hello ImGui 降帧到低帧率；有图在跑或用户操作时恢复满帧。
+
 ## 标题栏
 
 从左到右三块：菜单栏、命令中心、窗口按钮。菜单栏里没有活动栏，也没有第二条工具栏。
 
 菜单栏从左到右是 **File**、**Edit**、**View**、**Run**、**Help**。注册了 monitor kind 时，**New Monitor** 紧挨在 **Help** 右边；每次点击都再新建一个独立窗口，用第一个注册 kind。没有注册 kind 时不显示。
 
-- **File**：New Project...、Open Project...、Open Recent、Save、Save As...。**Preferences > Theme** 在 Dark 与 Light 之间切换，立刻生效，并写入用户配置目录的 `taskgraph/session.json`。**Preferences > Keyboard Shortcuts** 在编辑区打开快捷键页签。
+- **File**：New Project...、Open Project...、Open Recent、Save、Save As...。**Preferences > Theme** 在 Dark 与 Light 之间切换，立刻生效，由 Hello ImGui 记住，重启后恢复。**Preferences > Keyboard Shortcuts** 在编辑区打开快捷键页签。
 - **Edit**：Undo、Redo、Cut、Copy、Paste、Delete。Undo/Redo 走全局栈（图操作与各页签节点操作统一排序），其余命令作用于当前选中的节点。
-- **View**：Appearance、Explorer、Search、Properties、Output、Monitor、Primary Side Bar、Status Bar、Show Type Names。**Monitor** 在还没有 Monitor 窗口时，用第一个注册 kind 新建一个独立窗口；已经有窗口时不变。另外注册的独立视图窗口也列在这里：每个是可停靠的 ImGui 原生窗口，用标题栏上的关闭按钮关掉，没有铺满工作区的按钮。第一次出现在工作区中央。
+- **View**：Appearance、Explorer、Search、Properties、Output、Monitor、Primary Side Bar、Status Bar、Reset Layout、Show Type Names。**Reset Layout** 恢复默认比例、清除最大化并重新停靠，不改各区域可见性。**Monitor** 在还没有 Monitor 窗口时，用第一个注册 kind 新建一个独立窗口；已经有窗口时不变。另外注册的独立视图窗口也列在这里：每个是可停靠的 ImGui 原生窗口，用标题栏上的关闭按钮关掉，没有铺满工作区的按钮。第一次出现在工作区中央。
 - **Run**：**Run Graph** 启动当前 graph 后立刻返回，不堵住这一帧。没有 graph，或当前 graph 已在跑时，这项不可用。其它 graph 可以同时跑。节点任务一返回，下一帧 Monitor 就能显示该节点的新输出。
 - **Help**：**Welcome** 打开 Welcome 页签。
 
@@ -111,7 +113,7 @@ graph 页签下面是画布。节点第一次出现时，工程里有坐标就�
 
 这里是 **Properties**。
 
-标题栏右侧有**最大化/还原**和**关闭**按钮。最大化时隐藏所有其它停靠（主侧栏、编辑区、Output），只留活动栏、标题栏和状态栏；再点还原回到最大化前的布局。关闭等同于取消勾选 **View > Properties**，之后可从菜单重开。浮动时标题栏自绘最大化/还原和关闭字形，两个按钮同尺寸；停靠时仍用页签栏按钮。
+页签栏右侧有**最大化/还原**按钮；关闭在页签上，浮动时在标题栏上。最大化时隐藏所有其它停靠（主侧栏、编辑区、Output），只留活动栏、标题栏和状态栏；再点还原回到最大化前的布局。关闭等同于取消勾选 **View > Properties**，之后可从菜单重开。
 
 选中节点时，表有三列：**Name**、**Type**、**Value**。原生属性可以直接改。整数是 `int`，布尔是勾选框，字符串可以手输；数字直接输入，没有 `-` / `+` 步进按钮（与 Qt 版一致）。File / Directory 的路径框占满值列，**Browse...** 在下一行右对齐，打开系统选择框。按钮用 secondary 样式（2px 圆角、1px 半透明描边）；工程路径弹窗里 **OK** 是 primary，**Cancel** 是 secondary。图像和点云的值是导入文件的路径。
 
@@ -162,7 +164,7 @@ ui.AddMonitorView(std::move(view));
 
 ## 面板
 
-状态栏上面、编辑区下面是面板。默认只有 **Output**，按行显示日志。页签栏右侧有**最大化/还原**和**关闭**；浮动时标题栏自绘最大化/还原和关闭字形，两个按钮同尺寸；停靠时仍用页签栏按钮。最大化时隐藏主侧栏、辅助侧栏和编辑区，只留活动栏、标题栏和状态栏。关闭等同于取消勾选 **View > Output**。Output 顶部是 22px 紧凑单行工具栏，有 **Detail**（Off / Errors / Timing / Summary / Detailed / Everything，配置不匹配预设时显示 **Custom**）、**Categories** 多选、**Clear**、**Auto-scroll** 和文本过滤框；Categories/Clear 是无底色文字动作，复选框 16px。窄面板时 Auto-scroll 先变无标签复选框，再依次把 Categories、Clear、Auto-scroll 收进 `...` 菜单；过滤框优先放右侧，放不下换行。日志表分四列：**Level**、**Category**、**Context**（`Graph` 或 `Graph/Node`）、**Message**；Message 自动换行，Level/Message 按级别着色。节点类型只在 start 消息出现。过滤匹配 Context + Message。超过内存 1000 条时显示 **Dropped N**。级别、类别和 Auto-scroll 写入 session；**Off 只停止新记录，已有行保留，Clear 才清空**。
+状态栏上面、编辑区下面是面板。默认只有 **Output**，按行显示日志。页签栏右侧有**最大化/还原**按钮；关闭在页签上，浮动时在标题栏上。最大化时隐藏主侧栏、辅助侧栏和编辑区，只留活动栏、标题栏和状态栏。关闭等同于取消勾选 **View > Output**。Output 顶部是 22px 紧凑单行工具栏，有 **Detail**（Off / Errors / Timing / Summary / Detailed / Everything，配置不匹配预设时显示 **Custom**）、**Categories** 多选、**Clear**、**Auto-scroll** 和文本过滤框；Categories/Clear 是无底色文字动作，复选框 16px。窄面板时 Auto-scroll 先变无标签复选框，再依次把 Categories、Clear、Auto-scroll 收进 `...` 菜单；过滤框优先放右侧，放不下换行。日志表分四列：**Level**、**Category**、**Context**（`Graph` 或 `Graph/Node`）、**Message**；Message 自动换行，Level/Message 按级别着色。节点类型只在 start 消息出现。过滤匹配 Context + Message。超过内存 1000 条时显示 **Dropped N**。级别、类别和 Auto-scroll 写入 session；**Off 只停止新记录，已有行保留，Clear 才清空**。
 
 ## 状态栏
 
@@ -203,7 +205,7 @@ ui.AddMonitorView(std::move(view));
 
 工作台有三套坐标，嵌套方式和 Qt 的父窗口、子窗口相同。每一套都是左上角为原点，x 向右，y 向下。子区域自己的 `(0, 0)` 在它的左上角；这个点在父区域里另有一个位置。
 
-`s` 是界面缩放（`ImGuiStyle::FontScaleMain`）。设计像素先乘 `s`，再拿去排窗口。
+`s` 是界面缩放，取 Hello ImGui 写的 `ImGuiStyle::FontScaleDpi`（`UiScale()`）；控件 padding / spacing 由 Hello ImGui 的 `ScaleAllSizes` 负责，自绘设计像素先乘 `s`，再拿去排窗口。字号基准固定为 14px，字体用 Hello ImGui 默认字体。
 
 ### 屏幕坐标
 
