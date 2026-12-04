@@ -62,6 +62,7 @@ TEST(Session, SessionSaveLoadRoundtrip) {
   written.log_auto_scroll = false;
   written.last_browse_dir = "C:/browse/cache";
   written.theme_id = "light-modern";
+  written.ui_language = "zh";
   EXPECT_TRUE(written.save()) << "save session";
   EXPECT_TRUE(std::filesystem::exists(UiSession::sessionFilePath())) << "session.json exists";
 
@@ -74,6 +75,7 @@ TEST(Session, SessionSaveLoadRoundtrip) {
   EXPECT_EQ(loaded.open_graph_names[0], "Graph") << "first open graph name";
   EXPECT_EQ(loaded.last_browse_dir, "C:/browse/cache") << "last_browse_dir roundtrips";
   EXPECT_EQ(loaded.theme_id, "light-modern") << "theme_id roundtrips";
+  EXPECT_EQ(loaded.ui_language, "zh") << "ui_language roundtrips";
   ASSERT_EQ(loaded.view_windows.count("point-cloud"), std::size_t{1})
       << "open view roundtrips";
   EXPECT_TRUE(loaded.view_windows.at("point-cloud")) << "open view stays open";

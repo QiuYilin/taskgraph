@@ -138,6 +138,8 @@ int main() {
 
 0.3.0 起：属性值支持 `double`，可用 `PropertyHints`（`editor`、`min`/`max`/`step`/`decimals`、枚举 `choices`、`is_project_path`）；`registerNodeType<NodeT>(caption, category)` 让 palette 与节点菜单按类别分组；`Node::refreshPortTypes()` 让节点按属性切换端口类型（不兼容的边自动断开）。工程文件版本升到 3，仍可载入 v1/v2。CMake 安装包可按 `find_package(taskgraph COMPONENTS Core Ui)` 消费：`taskgraph::Ui` 导出平铺的 Ui/UiModel 头目录，CI 会构建一个只消费安装包的最小工程。
 
+0.4.0 起：可用 `tg::NodeTypeText` 注册分类中文名、英文/中文说明和文档 URL；ImGui 工作台可在运行时切换 **English / 中文**。节点种类 Quick Pick 悬停显示说明；辅助侧栏新增 **Description** 页签，跟随当前选中节点，页签里的 **Open Documentation** 打开登记的 URL。Ui 在 `ui/imgui/assets/fonts` 随包交付 `NotoSansSC-Regular.otf`（OFL）；给目标加 `taskgraph_ui_copy_assets(target)`（安装包消费时在 `find_package(taskgraph COMPONENTS Core Ui)` 之后调用）即可把 `assets/` 复制到可执行文件旁。下游用 `tg::ui::RegisterTranslations({{"English", "中文"}})` 扩展同一套切换，并在自己的文案处调用 `tg::ui::Tr`。语言写入 `session.json` 的 `ui_language`（`"en"` / `"zh"`），重启后恢复。下游接口与示例见 [docs/node-description-i18n.md](docs/node-description-i18n.md)。
+
 ## core + ui
 
 仍用同一个 `tg::Controller`：在 **core** 上登记种类并打开工程，再套上 `Ui` 调用 `Run()`，得到工作台。两个后端共用同一份 core 和模型；两边的交互细节都在 [`docs/ui.md`](docs/ui.md)。工作台里的 Run 只启动当前图并立刻回到事件循环。`tryRun` 仍会等到这张图结束。一张图还在跑时不能改它；其它图可以同时跑。节点一算完，下一次绘制就能在 Monitor 里看到它的输出。

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "I18n.hpp"
+
 // 状态栏。通栏贴底，不进停靠。
 
 inline void Ui::ShowStatusBar(
@@ -19,7 +21,8 @@ inline void Ui::ShowStatusBar(
         ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoCollapse |
         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |
         ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_NoBringToFrontOnFocus;
-    if (ImGui::Begin("Status Bar", nullptr, status_flags)) {
+    const std::string status_bar_name = tg::ui::StatusBarWindowName();
+    if (ImGui::Begin(status_bar_name.c_str(), nullptr, status_flags)) {
     // 有工程时左侧先画工程名。
     if (_controller.hasProjectRoot()) {
       ImGui::AlignTextToFramePadding();
@@ -29,7 +32,7 @@ inline void Ui::ShowStatusBar(
     // Begin / End：没有图时禁用 Run，列表为空没有任务可跑。
     ImGui::BeginDisabled(!_parts.commands.Enabled("graph.run"));
     // 点状态栏上的 Run 才跑当前图。
-    if (TextAction("Run", WidgetMetrics{0.0f, 0.0f, false})) {
+    if (TextAction(tg::ui::Tr("Run"), WidgetMetrics{0.0f, 0.0f, false})) {
       ExecuteCommand("graph.run");
     }
     ImGui::EndDisabled();
@@ -77,19 +80,19 @@ inline void Ui::ShowStatusBar(
         graphs[_focus.selected_graph_index()]->isRunning()) {
       ImGui::SameLine(0.0f, kBetweenControlsEpx * ui_scale);
       ImGui::AlignTextToFramePadding();
-      ImGui::TextDisabled("Running");
+      ImGui::TextDisabled("%s", tg::ui::Tr("Running"));
     } else if (!graphs.empty()) {
       if (const std::optional<double> last_run =
               graphs[_focus.selected_graph_index()]->lastRunMilliseconds()) {
         ImGui::SameLine(0.0f, kBetweenControlsEpx * ui_scale);
         ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("Last run: %.2f ms", *last_run);
+        ImGui::TextDisabled("%s: %.2f ms", tg::ui::Tr("Last run"), *last_run);
       }
     } else if (const std::optional<double> last_run =
                    _controller.lastRunMilliseconds()) {
       ImGui::SameLine(0.0f, kBetweenControlsEpx * ui_scale);
       ImGui::AlignTextToFramePadding();
-      ImGui::TextDisabled("Last run: %.2f ms", *last_run);
+      ImGui::TextDisabled("%s: %.2f ms", tg::ui::Tr("Last run"), *last_run);
     }
     // 选中了节点才把名字放到右侧。
     if (selected_node != nullptr) {

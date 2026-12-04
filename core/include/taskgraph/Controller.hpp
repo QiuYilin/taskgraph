@@ -96,7 +96,8 @@ class TASKGRAPH_EXPORT Controller {
 
   /** \brief 登记节点种类；caption 供界面列表，空则用 type_id；category 为空则默认组。 */
   void registerNodeType(std::string type_id, NodeFactory factory,
-                        std::string caption = {}, std::string category = {});
+                        std::string caption = {}, std::string category = {},
+                        NodeTypeText text = {});
 
   /** \brief 按类型登记默认工厂（Factory）；caption 空则去掉 type id 末尾的 Node。
    *
@@ -105,16 +106,18 @@ class TASKGRAPH_EXPORT Controller {
    *
    *  \param[in] caption 界面列表名；空则由 type id 推导。
    *  \param[in] category 界面分组名；空则默认组。
+   *  \param[in] text 分类中文名、说明与文档链接。
    */
   template <typename NodeT>
-  void registerNodeType(std::string caption = {}, std::string category = {}) {
+  void registerNodeType(std::string caption = {}, std::string category = {},
+                        NodeTypeText text = {}) {
     static_assert(std::is_default_constructible<NodeT>::value,
                   "NodeT must be default constructible");
     if (caption.empty()) {
       caption = CaptionFromTypeId(NodeT::kTypeId);
     }
     registerNodeType(NodeT::kTypeId, [] { return std::make_shared<NodeT>(); },
-                     std::move(caption), std::move(category));
+                     std::move(caption), std::move(category), std::move(text));
   }
 
   bool hasNodeType(const std::string& type_id) const;

@@ -1,22 +1,24 @@
 #pragma once
 
+#include "I18n.hpp"
 #include "UiScale.hpp"
 
 // 编辑区窗口：页签栏，以及 Welcome、快捷键和没有页签时的空状态。画布另见 FlowCanvas.hpp。
 
 // 在编辑区没有打开页签时居中显示引导。
 inline void Ui::ShowEmptyEditorPrompt() {
-  constexpr const char* kHeading = "No editor is open";
-  constexpr const char* kOpenGraphHint =
-      "Select a graph in Explorer to open it.";
-  constexpr const char* kCreateGraphHint =
-      "Use + Graph to create a graph.";
+  const std::string heading = tg::ui::Tr("No editor is open");
+  const std::string open_graph_hint =
+      tg::ui::Tr("Select a graph in Explorer to open it.");
+  const std::string create_graph_hint =
+      tg::ui::Tr("Use + Graph to create a graph.");
   constexpr float kHalfSpan = 0.5f;
   const ImVec2 content_min = ImGui::GetCursorScreenPos();
   const ImVec2 content_size = ImGui::GetContentRegionAvail();
-  const ImVec2 heading_size = ImGui::CalcTextSize(kHeading);
-  const ImVec2 open_graph_size = ImGui::CalcTextSize(kOpenGraphHint);
-  const ImVec2 create_graph_size = ImGui::CalcTextSize(kCreateGraphHint);
+  const ImVec2 heading_size = ImGui::CalcTextSize(heading.c_str());
+  const ImVec2 open_graph_size = ImGui::CalcTextSize(open_graph_hint.c_str());
+  const ImVec2 create_graph_size =
+      ImGui::CalcTextSize(create_graph_hint.c_str());
   const float line_spacing = ImGui::GetStyle().ItemSpacing.y;
   const float content_height =
       heading_size.y + line_spacing + open_graph_size.y + line_spacing +
@@ -34,9 +36,9 @@ inline void Ui::ShowEmptyEditorPrompt() {
     }
     line_y += text_size.y + line_spacing;
   };
-  draw_centered_line(kHeading, heading_size, false);
-  draw_centered_line(kOpenGraphHint, open_graph_size, true);
-  draw_centered_line(kCreateGraphHint, create_graph_size, true);
+  draw_centered_line(heading.c_str(), heading_size, false);
+  draw_centered_line(open_graph_hint.c_str(), open_graph_size, true);
+  draw_centered_line(create_graph_hint.c_str(), create_graph_size, true);
 }
 
 // 编辑区快捷键页：过滤框在内容顶部，下面三列。不另做工具栏。
@@ -55,7 +57,7 @@ inline void Ui::ShowKeyboardShortcutsPage() {
   const std::size_t filter_buffer_size =
       _shortcut_filter.capacity() + kTextTerminatorSize;
   ImGui::SetNextItemWidth(-FLT_MIN);
-  ImGui::InputTextWithHint("##ShortcutFilter", kShortcutFilterHint,
+  ImGui::InputTextWithHint("##ShortcutFilter", tg::ui::Tr(kShortcutFilterHint),
                            _shortcut_filter.data(), filter_buffer_size,
                            ImGuiInputTextFlags_CallbackResize,
                            ResizePropertyText, &_shortcut_filter);
@@ -66,11 +68,14 @@ inline void Ui::ShowKeyboardShortcutsPage() {
           ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |
               ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp,
           ImVec2(0.0f, table_height))) {
-    ImGui::TableSetupColumn("Command", ImGuiTableColumnFlags_WidthStretch,
+    ImGui::TableSetupColumn(tg::ui::Tr("Command"),
+                            ImGuiTableColumnFlags_WidthStretch,
                             kShortcutCommandColumnWeight);
-    ImGui::TableSetupColumn("Keybinding", ImGuiTableColumnFlags_WidthStretch,
+    ImGui::TableSetupColumn(tg::ui::Tr("Keybinding"),
+                            ImGuiTableColumnFlags_WidthStretch,
                             kShortcutKeyColumnWeight);
-    ImGui::TableSetupColumn("When", ImGuiTableColumnFlags_WidthStretch,
+    ImGui::TableSetupColumn(tg::ui::Tr("When"),
+                            ImGuiTableColumnFlags_WidthStretch,
                             kShortcutWhenColumnWeight);
     ImGui::TableSetupScrollFreeze(0, 1);
     ImGui::TableHeadersRow();
@@ -84,16 +89,16 @@ inline void Ui::ShowKeyboardShortcutsPage() {
       ++visible_count;
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
-      ImGui::TextUnformatted(row.command);
+      ImGui::TextUnformatted(tg::ui::Tr(row.command));
       ImGui::TableNextColumn();
       ImGui::TextUnformatted(row.keybinding);
       ImGui::TableNextColumn();
-      ImGui::TextUnformatted(row.when_clause);
+      ImGui::TextUnformatted(tg::ui::Tr(row.when_clause));
     }
     if (visible_count == 0) {
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
-      ImGui::TextDisabled("%s", kShortcutEmptyLabel);
+      ImGui::TextDisabled("%s", tg::ui::Tr(kShortcutEmptyLabel));
     }
     ImGui::EndTable();
   }
@@ -103,21 +108,21 @@ inline void Ui::ShowKeyboardShortcutsPage() {
 // Welcome 页：Start（New/Open）与 Recent。
 inline void Ui::ShowWelcomePage() {
   ImGui::Spacing();
-  ImGui::TextUnformatted(kWelcomeStartHeading);
+  ImGui::TextUnformatted(tg::ui::Tr(kWelcomeStartHeading));
   ImGui::Spacing();
-  if (ImGui::Selectable("New Project...")) {
+  if (ImGui::Selectable(tg::ui::Tr("New Project..."))) {
     BeginProjectPathDialog(ProjectPathAction::New);
   }
-  if (ImGui::Selectable("Open Project...")) {
+  if (ImGui::Selectable(tg::ui::Tr("Open Project..."))) {
     BeginProjectPathDialog(ProjectPathAction::Open);
   }
   ImGui::Spacing();
   ImGui::Separator();
   ImGui::Spacing();
-  ImGui::TextUnformatted(kWelcomeRecentHeading);
+  ImGui::TextUnformatted(tg::ui::Tr(kWelcomeRecentHeading));
   ImGui::Spacing();
   if (_session.recent_roots.empty()) {
-    ImGui::TextDisabled("No recent projects");
+    ImGui::TextDisabled("%s", tg::ui::Tr("No recent projects"));
     return;
   }
   for (std::size_t recent_index = 0;
@@ -136,9 +141,10 @@ inline void Ui::ShowEditorArea() {
   // 编辑区内容贴边，不用全局 WindowPadding（kSurfaceTextMargin）。
   // 最大化时编辑区让位给目标视图。
   if (_maximized_view == MaximizedView::None) {
-    HideDockTab("Canvas");
+    const std::string canvas_window = tg::ui::CanvasWindowName();
+    HideDockTab(canvas_window.c_str());
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    if (ImGui::Begin("Canvas")) {
+    if (ImGui::Begin(canvas_window.c_str())) {
       DrawEditorTabs();
       if (_focus.open_editors().empty()) {
         ShowEmptyEditorPrompt();

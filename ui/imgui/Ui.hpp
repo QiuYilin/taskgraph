@@ -14,6 +14,9 @@
 #include "UiBase.hpp"
 #include "UiScale.hpp"
 #include "HelloImGuiThemeAdapter.hpp"
+#include "I18n.hpp"
+#include "NodeHelp.hpp"
+#include "UiFonts.hpp"
 #include "UiSession.hpp"
 #include "UiWidgets.hpp"
 #include "Undo.hpp"
@@ -96,7 +99,7 @@ constexpr const char* kPickNodeKindPopupId = "PickNodeKind";
 constexpr const char* kPickNodeKindFilterHint = "Type to filter";
 constexpr const char* kPickNodeKindEmptyLabel = "No matching kinds";
 constexpr std::size_t kPickNodeKindFilterMinCapacity = 64;
-// 编辑区工具栏：画布端口标签在功能名与类型名之间切换（英文，避缺字）。
+// 编辑区工具栏：画布端口标签在功能名与类型名之间切换。
 constexpr const char* kShowTypeNamesActionLabel = "Show Type Names";
 
 // 停靠页签栏右侧的最大化/还原按钮；定义在 WorkbenchDocking.hpp。
@@ -354,6 +357,8 @@ struct ImGuiMoveSnapshot {
 };
 
 class Ui : public UiBase<Ui> {
+  friend struct UiTestPeer;
+
  public:
   explicit Ui(tg::Controller& controller) : _controller(controller) {
     RegisterCoreCommands();
@@ -421,6 +426,20 @@ class Ui : public UiBase<Ui> {
 
   const std::string& ActiveThemeId() const { return _active_theme_id; }
 
+  // 切换 ImGui 界面语言；立即生效并写入会话。
+  void SetLanguage(tg::ui::Language language) {
+    tg::ui::SetLanguage(language);
+    _session.ui_language = tg::ui::LanguageId(language);
+    // 窗口可见标题变了，待聚焦标签按旧名存着会失配。
+    _pending_focus_dockable.clear();
+    // StartUp 之前调用只改全局状态，不拿空会话覆盖已有 session.json。
+    if (_session_loaded) {
+      PersistSession();
+    }
+  }
+
+  tg::ui::Language Language() const { return tg::ui::CurrentLanguage(); }
+
   WorkbenchParts& workbench() { return _parts; }
 
   // 画布/Explorer 当前选中的节点；供外部面板只读跟随。
@@ -455,8 +474,8 @@ class Ui : public UiBase<Ui> {
     _dockable_windows_dirty = true;
     // 重新显示时聚焦主侧栏；隐藏时清掉指向它的待聚焦标签。
     if (visible) {
-      _pending_focus_dockable = kProjectWindowLabel;
-    } else if (_pending_focus_dockable == kProjectWindowLabel) {
+      _pending_focus_dockable = tg::ui::ProjectWindowName();
+    } else if (_pending_focus_dockable == tg::ui::ProjectWindowName()) {
       _pending_focus_dockable.clear();
     }
   }
@@ -472,8 +491,8 @@ class Ui : public UiBase<Ui> {
     _dockable_windows_dirty = true;
     // 重新显示时聚焦属性；隐藏时清掉指向它的待聚焦标签。
     if (visible) {
-      _pending_focus_dockable = kPropertiesWindowLabel;
-    } else if (_pending_focus_dockable == kPropertiesWindowLabel) {
+      _pending_focus_dockable = tg::ui::PropertiesWindowName();
+    } else if (_pending_focus_dockable == tg::ui::PropertiesWindowName()) {
       _pending_focus_dockable.clear();
     }
   }
@@ -751,6 +770,12 @@ class Ui : public UiBase<Ui> {
     AddCommand({"view.toggleStatusBar", "Status Bar", "View", "", {},
                 [this] { return _parts.status_bar_visible; },
                 [this] { SetStatusBarVisible(!_parts.status_bar_visible); }});
+    AddCommand({"preferences.language", "Language", "File", "", {}, {},
+                [this] {
+                  SetLanguage(Language() == tg::ui::Language::Chinese
+                                  ? tg::ui::Language::English
+                                  : tg::ui::Language::Chinese);
+                }});
   }
 
   // 活动栏默认可见。is_active 每帧读主侧栏视图。
@@ -786,6 +811,10 @@ class Ui : public UiBase<Ui> {
   void StartUp() {
     tg::initLog();
     _session = UiSession::load();
+    _session_loaded = true;
+    tg::ui::SetLanguage(
+        tg::ui::LanguageFromId(_session.ui_language)
+            .value_or(tg::ui::Language::English));
     ApplyLogSessionConfig();
     ApplyViewWindowSessionState();
     _monitor.Restore(_parts.monitor_views, _session);
@@ -813,7 +842,7 @@ class Ui : public UiBase<Ui> {
     const bool enabled = _parts.commands.Enabled(action.command);
     const Command* command = _parts.commands.Find(action.command);
     const char* fallback_label =
-        command != nullptr ? command->label.c_str() : "?";
+        command != nullptr ? tg::ui::Tr(command->label.c_str()) : "?";
     ImGui::PushID(action.command.c_str());
     ImGui::InvisibleButton("##ViewAction", ImVec2(size, size));
     const bool hovered = ImGui::IsItemHovered();
@@ -841,7 +870,7 @@ class Ui : public UiBase<Ui> {
     }
     // 悬停显示动作说明。
     if (hovered && !action.tooltip.empty()) {
-      ImGui::SetTooltip("%s", action.tooltip.c_str());
+      ImGui::SetTooltip("%s", tg::ui::Tr(action.tooltip.c_str()));
     }
     ImGui::PopID();
     // 只有可用动作才执行命令。
@@ -974,24 +1003,27 @@ class Ui : public UiBase<Ui> {
     HandleExplorerShortcuts(graphs);
 
     // 页签栏右侧的最大化/还原按钮，盖在原生停靠页签上。
+    const std::string properties_window = tg::ui::PropertiesWindowName();
+    const std::string output_window = tg::ui::OutputWindowName();
     if (_parts.secondary_sidebar_visible &&
         _maximized_view != MaximizedView::Output) {
       const bool properties_maximized =
           _maximized_view == MaximizedView::Properties;
       if (DrawDockTabAction(
-              "##PropertiesTabAction", kPropertiesWindowLabel,
+              "##PropertiesTabAction", properties_window.c_str(),
               properties_maximized,
-              properties_maximized ? kPropertiesRestoreTooltip
-                                   : kPropertiesMaximizeTooltip)) {
+              properties_maximized
+                  ? tg::ui::Tr(kPropertiesRestoreTooltip)
+                  : tg::ui::Tr(kPropertiesMaximizeTooltip))) {
         ToggleMaximizedPanel(MaximizedView::Properties);
       }
     }
     if (_parts.panel_visible && _maximized_view != MaximizedView::Properties) {
       const bool output_maximized = _maximized_view == MaximizedView::Output;
-      if (DrawDockTabAction("##OutputTabAction", kOutputWindowName,
-                            output_maximized,
-                            output_maximized ? kOutputRestoreTooltip
-                                             : kOutputMaximizeTooltip)) {
+      if (DrawDockTabAction(
+              "##OutputTabAction", output_window.c_str(), output_maximized,
+              output_maximized ? tg::ui::Tr(kOutputRestoreTooltip)
+                               : tg::ui::Tr(kOutputMaximizeTooltip))) {
         ToggleMaximizedPanel(MaximizedView::Output);
       }
     }
@@ -1005,6 +1037,9 @@ class Ui : public UiBase<Ui> {
                                     MonitorFirstUseArea(_frame_chrome)};
     ApplyMonitorWorkspaceActions(
         ShowMonitorWindows(_monitor_windows, monitor_host));
+
+    // Quick Pick 悬停说明放在所有窗口之外单独画，避免嵌进主侧栏或 popup 栈。
+    ShowPickNodeDescriptionWindow();
 
     ShowStatusBar(viewport, _frame_chrome, _frame_ui_scale, graphs,
                   _frame_selected_node);
@@ -1107,6 +1142,14 @@ class Ui : public UiBase<Ui> {
     ShowSecondarySideBar(graphs, _frame_selected_node);
   }
 
+  // dockable 回调：辅助侧栏的 Description 页签，跟随当前选中节点。
+  // 连线选中优先于节点选中，和属性表一致。
+  void DrawNodeDescriptionDockable() {
+    ShowNodeDescriptionPanel(_focus.selected_link() != nullptr
+                                 ? nullptr
+                                 : _frame_selected_node);
+  }
+
   // Hello ImGui 启动参数和回调；构造完成后由 UiBase::Run 调用。
   void ConfigureRunner(HelloImGui::RunnerParams& params) {
     // 停靠布局每次启动按 12 栏重建；声明式模型在 PostNewFrame 里准备。
@@ -1141,6 +1184,8 @@ class Ui : public UiBase<Ui> {
       RunnerParams().imGuiWindowParams.backgroundColor =
           ToImVec4(theme_detail::CurrentTokens().editor_background);
     };
+    // 保留默认字体和图标字体，再合并中文字形；缺失时降级为英文。
+    params.callbacks.LoadAdditionalFonts = [] { LoadTaskgraphUiFonts(); };
     params.callbacks.PostInit = [this] {
       CoverWorkArea();
       StartUp();
@@ -2477,9 +2522,10 @@ class Ui : public UiBase<Ui> {
     EditorTabsContext context;
     context.focus = &_focus;
     context.show_port_type_names = _show_port_type_names;
-    context.welcome_label = kWelcomeTabLabel;
-    context.shortcuts_label = kKeyboardShortcutsTabLabel;
-    context.show_type_names_label = kShowTypeNamesActionLabel;
+    context.welcome_label = tg::ui::Tr(kWelcomeTabLabel);
+    context.shortcuts_label = tg::ui::Tr(kKeyboardShortcutsTabLabel);
+    context.show_type_names_label =
+        tg::ui::Tr(kShowTypeNamesActionLabel);
     context.submitted_active = &_editor_tab_submitted_active;
     context.tab_bar_height = &_editor_tab_bar_height;
     context.sync_graph = [this](const std::shared_ptr<tg::Graph>& graph) {
@@ -2573,6 +2619,8 @@ class Ui : public UiBase<Ui> {
     _select_pasted_nodes.clear();
     _canvas_menu_node = nullptr;
     _pin_context_port = nullptr;
+    _pick_description_open = false;
+    _pick_description_frame = -1;
     _rename_graph.reset();
     _rename_node_graph.reset();
     _rename_node.reset();
@@ -2798,7 +2846,13 @@ class Ui : public UiBase<Ui> {
   void ShowPickNodeKindPopup(
       const std::vector<std::shared_ptr<tg::Graph>>& graphs);
 
+  // Quick Pick 悬停说明：Quick Pick 内只记录矩形与文本，PostRender 再画。
+  void ShowPickNodeDescriptionWindow();
+
   void ShowProjectPathDialog();
+
+  // 辅助侧栏 Description 页签：按当前选中节点的种类查注册表。
+  void ShowNodeDescriptionPanel(const std::shared_ptr<tg::Node>& selected_node);
 
   tg::Controller& _controller;
   std::unordered_set<tg::Node*> _placed_nodes;
@@ -2819,6 +2873,17 @@ class Ui : public UiBase<Ui> {
   std::vector<tg::Node*> _select_pasted_nodes;
   // 画布节点菜单跨帧记住被右键的节点。
   tg::Node* _canvas_menu_node = nullptr;
+  // Quick Pick 悬停说明：同帧由 Quick Pick 记录，PostRender 画独立窗口。
+  bool _pick_description_open = false;
+  int _pick_description_frame = -1;
+  std::string _pick_description_caption;
+  std::string _pick_description_text;
+  ImVec2 _pick_description_row_min{};
+  ImVec2 _pick_description_popup_pos{};
+  ImVec2 _pick_description_popup_size{};
+  ImVec2 _pick_description_work_pos{};
+  ImVec2 _pick_description_work_size{};
+  ImGuiID _pick_description_viewport_id = 0;
   ProjectPathAction _path_action = ProjectPathAction::None;
   std::string _path_buffer;
   std::string _last_window_title;
@@ -2856,6 +2921,7 @@ class Ui : public UiBase<Ui> {
   // Search 视图的输入。不进工程文件。
   std::string _search_filter;
   UiSession _session;
+  bool _session_loaded = false;
   WorkbenchParts _parts;
   MonitorWorkspace _monitor;
   // Hello ImGui 前端只开放 Dark / Light 两套主题。
@@ -2918,3 +2984,4 @@ class Ui : public UiBase<Ui> {
 #include "Output.hpp"
 #include "StatusBar.hpp"
 #include "ProjectPathDialog.hpp"
+#include "NodeDescription.hpp"

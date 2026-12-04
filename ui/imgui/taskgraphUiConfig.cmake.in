@@ -8,3 +8,14 @@ find_dependency(unofficial-imgui-node-editor CONFIG REQUIRED)
 find_dependency(hello-imgui CONFIG REQUIRED)
 find_dependency(OpenGL REQUIRED)
 find_dependency(nlohmann_json CONFIG REQUIRED)
+
+# 把安装包里的 Ui assets 复制到目标可执行文件旁；下游可直接调用。
+if(NOT COMMAND taskgraph_ui_copy_assets)
+  function(taskgraph_ui_copy_assets target)
+    add_custom_command(TARGET ${target} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_directory
+              "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/assets"
+              "$<TARGET_FILE_DIR:${target}>/assets"
+      COMMENT "Copy taskgraph Ui assets next to ${target}")
+  endfunction()
+endif()

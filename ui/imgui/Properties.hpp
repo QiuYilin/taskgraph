@@ -1,5 +1,7 @@
 #pragma once
 
+#include "I18n.hpp"
+
 // 辅助侧栏：Properties。
 
 inline void Ui::ShowSecondarySideBar(
@@ -9,12 +11,12 @@ inline void Ui::ShowSecondarySideBar(
   // 最大化 Output 时属性表让位。
   if (_parts.secondary_sidebar_visible &&
       _maximized_view != MaximizedView::Output) {
-    constexpr const char* kPropertiesWindowName = "Properties";
-    ShowDockTab(kPropertiesWindowName);
+    const std::string properties_window = tg::ui::PropertiesWindowName();
+    ShowDockTab(properties_window.c_str());
     PushPropertiesPanelStyle();
     bool properties_open = true;
     const bool content_visible =
-        ImGui::Begin(kPropertiesWindowName, &properties_open);
+        ImGui::Begin(properties_window.c_str(), &properties_open);
     if (!properties_open) {
       SetSecondarySideBarVisible(false);
     }
@@ -54,9 +56,11 @@ inline void Ui::ShowSecondarySideBar(
                 ImGuiTableFlags_SizingStretchProp |
                     ImGuiTableFlags_BordersInnerH |
                     ImGuiTableFlags_NoPadOuterX)) {
-          ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthStretch,
+          ImGui::TableSetupColumn(tg::ui::Tr("Type"),
+                                  ImGuiTableColumnFlags_WidthStretch,
                                   kPropertyTypeColumnRatio);
-          ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch,
+          ImGui::TableSetupColumn(tg::ui::Tr("Value"),
+                                  ImGuiTableColumnFlags_WidthStretch,
                                   kLinkVariableValueColumnRatio);
           ImGui::TableHeadersRow();
           ImGui::TableNextRow();
@@ -129,11 +133,14 @@ inline void Ui::ShowSecondarySideBar(
                 ImGuiTableFlags_SizingStretchProp |
                     ImGuiTableFlags_BordersInnerH |
                     ImGuiTableFlags_NoPadOuterX)) {
-          ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch,
+          ImGui::TableSetupColumn(tg::ui::Tr("Name"),
+                                  ImGuiTableColumnFlags_WidthStretch,
                                   kPropertyNameColumnRatio);
-          ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthStretch,
+          ImGui::TableSetupColumn(tg::ui::Tr("Type"),
+                                  ImGuiTableColumnFlags_WidthStretch,
                                   kPropertyTypeColumnRatio);
-          ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch,
+          ImGui::TableSetupColumn(tg::ui::Tr("Value"),
+                                  ImGuiTableColumnFlags_WidthStretch,
                                   kPropertyValueColumnRatio);
           ImGui::TableHeadersRow();
           int property_index = 0;
@@ -164,7 +171,7 @@ inline void Ui::ShowSecondarySideBar(
                                   ToImVec4(property_tokens.editor_type_foreground));
             // Enum 优先；原生属性按 hints.editor，其余回退存储/端口类型。
             if (property->hints.editor == tg::PropertyEditor::Enum) {
-              ImGui::TextUnformatted("enum");
+              ImGui::TextUnformatted(tg::ui::Tr("enum"));
             } else if (bound_input) {
               const tg::Node::Port* port = selected_node->inputPort(
                   static_cast<unsigned int>(property->bound_input_index));
@@ -180,10 +187,10 @@ inline void Ui::ShowSecondarySideBar(
             } else if (property->hints.editor == tg::PropertyEditor::Text) {
               ImGui::TextUnformatted("string");
             } else if (property->hints.editor == tg::PropertyEditor::File) {
-              ImGui::TextUnformatted("file");
+              ImGui::TextUnformatted(tg::ui::Tr("file"));
             } else if (property->hints.editor ==
                        tg::PropertyEditor::Directory) {
-              ImGui::TextUnformatted("directory");
+              ImGui::TextUnformatted(tg::ui::Tr("directory"));
             } else if (std::holds_alternative<int>(property->value)) {
               ImGui::TextUnformatted("int");
             } else if (std::holds_alternative<double>(property->value)) {
@@ -327,13 +334,14 @@ inline void Ui::ShowSecondarySideBar(
               }
               if (allow_browse) {
                 // 浏览按钮换到下一行右对齐，窄侧栏下也留得下完整路径框。
-                const float button_width = ButtonWidth(kBrowseActionLabel);
+                const std::string browse_label = tg::ui::Tr(kBrowseActionLabel);
+                const float button_width = ButtonWidth(browse_label.c_str());
                 const float cell_x = ImGui::GetCursorPosX();
                 const float right_x = cell_x +
                                       ImGui::GetContentRegionAvail().x -
                                       button_width;
                 ImGui::SetCursorPosX((std::max)(right_x, cell_x));
-                if (Button(kBrowseActionLabel)) {
+                if (Button(browse_label.c_str())) {
                   const tg::PropertyValue before = property->value;
                   std::string context = *text;
                   if (context.empty() && _controller.hasProjectRoot()) {
@@ -345,9 +353,11 @@ inline void Ui::ShowSecondarySideBar(
                   const std::optional<std::string> picked =
                       pick_directory
                           ? NativePathDialog::pickDirectory(
-                                kPickPropertyDirectoryTitle, default_path)
+                                tg::ui::Tr(kPickPropertyDirectoryTitle),
+                                default_path)
                           : NativePathDialog::pickOpenFile(
-                                kPickPropertyFileTitle, default_path);
+                                tg::ui::Tr(kPickPropertyFileTitle),
+                                default_path);
                   if (NativePathDialog::applyPickedPath(*text, picked)) {
                     RememberBrowseDir(*picked);
                     record_property_edit(property_index, before);
@@ -367,15 +377,16 @@ inline void Ui::ShowSecondarySideBar(
                 const bool can_convert =
                     selected_node->allowsPropertyPresentation(
                         static_cast<unsigned int>(property->bound_input_index));
-                // 菜单用英文：当前字体无中文 glyph，中文会显示成问号。
-                if (can_convert && ImGui::MenuItem("Convert to Property") &&
+                // 菜单文案跟随界面语言。
+                if (can_convert &&
+                    ImGui::MenuItem(tg::ui::Tr("Convert to Property")) &&
                     !graphs.empty()) {
                   ConvertInputPresentation(
                       graphs[_focus.selected_graph_index()], selected_node,
                       static_cast<unsigned int>(property->bound_input_index),
                       tg::InputPresentation::Property);
                 }
-              } else if (ImGui::MenuItem("Convert to Port") &&
+              } else if (ImGui::MenuItem(tg::ui::Tr("Convert to Port")) &&
                          !graphs.empty()) {
                 ConvertInputPresentation(
                     graphs[_focus.selected_graph_index()], selected_node,

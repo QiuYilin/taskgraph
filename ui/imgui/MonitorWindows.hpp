@@ -1,5 +1,6 @@
 #pragma once
 
+#include "I18n.hpp"
 #include "MonitorSources.hpp"
 #include "MonitorWorkspace.hpp"
 #include "ThemeStyle.hpp"
@@ -57,9 +58,11 @@ inline void ShowMonitorActions(std::string_view instance_id,
                                const std::vector<MonitorSourceEntry>& sources,
                                const MonitorSourceEntry& resolved,
                                float ui_scale) {
+  const std::string follow_label = tg::ui::Tr(kMonitorFollowLabel);
   const std::string source_text =
-      resolved.label.empty() ? std::string(kMonitorSourceLabel)
-                             : "Source: " + resolved.label;
+      resolved.label.empty()
+          ? std::string(tg::ui::Tr(kMonitorSourceLabel))
+          : std::string(tg::ui::Tr("Source")) + ": " + resolved.label;
   const std::string popup_id =
       "##MonitorSource_" + std::string(instance_id);
   const std::string overflow_id =
@@ -75,7 +78,8 @@ inline void ShowMonitorActions(std::string_view instance_id,
     source_spec.can_overflow = false;
     ToolbarItemSpec follow_spec;
     follow_spec.mode = ToolbarItemMode::Compact;
-    follow_spec.full_width = CheckboxWidth(kMonitorFollowLabel, kCheckboxMetrics);
+    follow_spec.full_width = CheckboxWidth(follow_label.c_str(),
+                                           kCheckboxMetrics);
     follow_spec.compact_width = CheckboxWidth("", kCheckboxMetrics);
     follow_spec.priority = 5;
     follow_spec.can_overflow = true;
@@ -92,26 +96,27 @@ inline void ShowMonitorActions(std::string_view instance_id,
       ImGui::SameLine();
       const bool compact = layout.items[1].compact;
       bool follow = state.follow;
-      if (Checkbox("##MonitorFollow", compact ? "" : kMonitorFollowLabel,
-                   &follow, kCheckboxMetrics)) {
+      if (Checkbox("##MonitorFollow",
+                   compact ? "" : follow_label.c_str(), &follow,
+                   kCheckboxMetrics)) {
         ToggleMonitorFollow(state, resolved);
       }
       // 紧凑时只留方框，悬停补完整标签。
       if (compact && ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("%s", kMonitorFollowLabel);
+        ImGui::SetTooltip("%s", follow_label.c_str());
       }
     }
     if (layout.show_overflow) {
       ImGui::SameLine();
       if (TextAction(kToolbarOverflowLabel, WidgetMetrics{0.0f, 0.0f, false},
-                     false, kToolbarOverflowTooltip)) {
+                     false, tg::ui::Tr(kToolbarOverflowTooltip))) {
         ImGui::OpenPopup(overflow_id.c_str());
       }
     }
   }
   if (ImGui::BeginPopup(overflow_id.c_str())) {
     bool follow = state.follow;
-    if (Checkbox("##MonitorFollowOverflow", kMonitorFollowLabel, &follow,
+    if (Checkbox("##MonitorFollowOverflow", follow_label.c_str(), &follow,
                  kCheckboxMetrics)) {
       ToggleMonitorFollow(state, resolved);
     }
@@ -133,7 +138,8 @@ inline void ShowMonitorActions(std::string_view instance_id,
       ImGui::SetKeyboardFocusHere();
       state.focus_source_filter = false;
     }
-    ImGui::InputTextWithHint("##MonitorSourceFilter", kMonitorSourceFilterHint,
+    ImGui::InputTextWithHint("##MonitorSourceFilter",
+                             tg::ui::Tr(kMonitorSourceFilterHint),
                              state.source_filter.data(), buffer_size,
                              ImGuiInputTextFlags_CallbackResize,
                              ResizePropertyText, &state.source_filter);
@@ -151,7 +157,7 @@ inline void ShowMonitorActions(std::string_view instance_id,
       }
     }
     if (!has_visible) {
-      ImGui::TextDisabled("%s", kMonitorNoSourceMessage);
+      ImGui::TextDisabled("%s", tg::ui::Tr(kMonitorNoSourceMessage));
     }
     ImGui::EndPopup();
   }
@@ -163,7 +169,8 @@ inline void ShowMonitorContent(const MonitorView& view,
                                const char* message, float ui_scale) {
   if (source.data == nullptr) {
     ImGui::TextDisabled("%s",
-                        message != nullptr ? message : kMonitorNoSourceMessage);
+                        tg::ui::Tr(message != nullptr ? message
+                                                      : kMonitorNoSourceMessage));
     return;
   }
   std::string status;
@@ -244,7 +251,8 @@ inline MonitorWorkspaceActions ShowMonitorWindows(
           host.kinds.size() == 1) {
         kind = &host.kinds.front();
       }
-      const std::string name = instance.title + "###" + instance.id;
+      const std::string name =
+          tg::ui::LocalizedWindowName(instance.title, instance.id);
       bool open = true;
       // 没有 ini 记录时保持浮动；拖进停靠区后不再被拉回。
       ImGui::SetNextWindowDockID(0, ImGuiCond_FirstUseEver);
@@ -265,7 +273,7 @@ inline MonitorWorkspaceActions ShowMonitorWindows(
           ImGui::Begin(name.c_str(), &open, window_flags);
       if (content_visible) {
         if (kind == nullptr) {
-          ImGui::TextDisabled("%s", kMonitorMissingKindMessage);
+          ImGui::TextDisabled("%s", tg::ui::Tr(kMonitorMissingKindMessage));
         } else {
           ShowMonitorInstanceContent(windows_state, host, instance, *kind,
                                      ui_scale);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "UiScale.hpp"
+#include "I18n.hpp"
 
 #include <imgui.h>
 
@@ -81,19 +82,22 @@ inline void Ui::ShowWindowTitleBar(
       ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |
       ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_NoBringToFrontOnFocus;
   // Begin / End：窗口标题栏。左菜单栏（Help 右边是 New Monitor），中命令中心，右窗口按钮。
-  ImGui::Begin("Window Title Bar", nullptr, title_flags);
+  const std::string title_bar_name =
+      tg::ui::LocalizedWindowName("Window Title Bar", "Window Title Bar");
+  ImGui::Begin(title_bar_name.c_str(), nullptr, title_flags);
   // 标题栏菜单栏从左到右：File、Edit、View、Run、Help，New Monitor 紧挨 Help。不要活动栏，不要第二条工具栏。
-  if (TextAction("File", WidgetMetrics{0.0f, 0.0f, false})) {
+  if (TextAction(tg::ui::Tr("File"), WidgetMetrics{0.0f, 0.0f, false})) {
     ImGui::OpenPopup("##TitleFileMenu");
   }
   if (ImGui::BeginPopup("##TitleFileMenu")) {
-    if (ImGui::MenuItem("New Project...")) {
+    if (ImGui::MenuItem(tg::ui::Tr("New Project..."))) {
       ExecuteCommand("project.new");
     }
-    if (ImGui::MenuItem("Open Project...")) {
+    if (ImGui::MenuItem(tg::ui::Tr("Open Project..."))) {
       ExecuteCommand("project.open");
     }
-    if (ImGui::BeginMenu("Open Recent", !_session.recent_roots.empty())) {
+    if (ImGui::BeginMenu(tg::ui::Tr("Open Recent"),
+                         !_session.recent_roots.empty())) {
       for (std::size_t recent_index = 0;
            recent_index < _session.recent_roots.size(); ++recent_index) {
         ImGui::PushID(static_cast<int>(recent_index));
@@ -106,16 +110,16 @@ inline void Ui::ShowWindowTitleBar(
       ImGui::EndMenu();
     }
     ImGui::Separator();
-    if (ImGui::MenuItem("Save", nullptr, false,
+    if (ImGui::MenuItem(tg::ui::Tr("Save"), nullptr, false,
                         _parts.commands.Enabled("project.save"))) {
       ExecuteCommand("project.save");
     }
-    if (ImGui::MenuItem("Save As...")) {
+    if (ImGui::MenuItem(tg::ui::Tr("Save As..."))) {
       ExecuteCommand("project.saveAs");
     }
     ImGui::Separator();
-    if (ImGui::BeginMenu("Preferences")) {
-      if (ImGui::BeginMenu("Theme")) {
+    if (ImGui::BeginMenu(tg::ui::Tr("Preferences"))) {
+      if (ImGui::BeginMenu(tg::ui::Tr("Theme"))) {
         for (const Theme& theme : AvailableThemes()) {
           const bool selected = theme.id == ActiveThemeId();
           // 点当前主题不重复应用。
@@ -125,7 +129,23 @@ inline void Ui::ShowWindowTitleBar(
         }
         ImGui::EndMenu();
       }
-      if (ImGui::MenuItem(kKeyboardShortcutsTabLabel)) {
+      if (ImGui::BeginMenu(tg::ui::Tr("Language"))) {
+        const bool english =
+            Language() == tg::ui::Language::English;
+        // 语言名本身不翻译：English / 中文。
+        if (ImGui::MenuItem(
+                tg::ui::LanguageLabel(tg::ui::Language::English), nullptr,
+                english)) {
+          SetLanguage(tg::ui::Language::English);
+        }
+        if (ImGui::MenuItem(
+                tg::ui::LanguageLabel(tg::ui::Language::Chinese), nullptr,
+                !english)) {
+          SetLanguage(tg::ui::Language::Chinese);
+        }
+        ImGui::EndMenu();
+      }
+      if (ImGui::MenuItem(tg::ui::Tr(kKeyboardShortcutsTabLabel))) {
         OpenKeyboardShortcutsInEditor();
       }
       ImGui::EndMenu();
@@ -134,16 +154,18 @@ inline void Ui::ShowWindowTitleBar(
   }
   ImGui::SameLine(0.0f, kBetweenControlsEpx * ui_scale);
   // 点菜单名 Edit 打开菜单。
-  if (TextAction("Edit", WidgetMetrics{0.0f, 0.0f, false})) {
+  if (TextAction(tg::ui::Tr("Edit"), WidgetMetrics{0.0f, 0.0f, false})) {
     ImGui::OpenPopup("##TitleEditMenu");
   }
   // Begin / End：Edit 菜单。撤销/重做走全局栈（图 + 节点统一排序），其余作用于选中节点。
   if (ImGui::BeginPopup("##TitleEditMenu")) {
     std::shared_ptr<tg::Graph> edit_graph = ActiveEditorGraph();
-    if (ImGui::MenuItem("Undo", kEditorUndoShortcut, false, CanUndoAny())) {
+    if (ImGui::MenuItem(tg::ui::Tr("Undo"), kEditorUndoShortcut, false,
+                        CanUndoAny())) {
       Undo();
     }
-    if (ImGui::MenuItem("Redo", kEditorRedoShortcut, false, CanRedoAny())) {
+    if (ImGui::MenuItem(tg::ui::Tr("Redo"), kEditorRedoShortcut, false,
+                        CanRedoAny())) {
       Redo();
     }
     ImGui::Separator();
@@ -157,20 +179,22 @@ inline void Ui::ShowWindowTitleBar(
       }
     }
     const bool has_selection = !menu_samples.empty();
-    if (ImGui::MenuItem("Cut", kEditorCutShortcut, false, has_selection)) {
+    if (ImGui::MenuItem(tg::ui::Tr("Cut"), kEditorCutShortcut, false,
+                        has_selection)) {
       ApplyClipboardWithSamples(NodeClipboardCommand::Cut, edit_graph,
                                 menu_samples, {});
     }
-    if (ImGui::MenuItem("Copy", kEditorCopyShortcut, false, has_selection)) {
+    if (ImGui::MenuItem(tg::ui::Tr("Copy"), kEditorCopyShortcut, false,
+                        has_selection)) {
       ApplyClipboardWithSamples(NodeClipboardCommand::Copy, edit_graph,
                                 menu_samples, {});
     }
-    if (ImGui::MenuItem("Paste", kEditorPasteShortcut, false,
+    if (ImGui::MenuItem(tg::ui::Tr("Paste"), kEditorPasteShortcut, false,
                         edit_graph != nullptr && !_node_clipboard.empty())) {
       ApplyClipboardWithSamples(NodeClipboardCommand::Paste, edit_graph, {},
                                 {});
     }
-    if (ImGui::MenuItem("Delete", kEditorDeleteShortcut, false,
+    if (ImGui::MenuItem(tg::ui::Tr("Delete"), kEditorDeleteShortcut, false,
                         has_selection)) {
       DeleteSamplesFromUi(edit_graph, menu_samples);
     }
@@ -178,35 +202,36 @@ inline void Ui::ShowWindowTitleBar(
   }
   ImGui::SameLine(0.0f, kBetweenControlsEpx * ui_scale);
   // 点菜单名 View 打开菜单。
-  if (TextAction("View", WidgetMetrics{0.0f, 0.0f, false})) {
+  if (TextAction(tg::ui::Tr("View"), WidgetMetrics{0.0f, 0.0f, false})) {
     ImGui::OpenPopup("##TitleViewMenu");
   }
   // Begin / End：View 菜单。含侧栏视图、区域可见性和显示开关。
   if (ImGui::BeginPopup("##TitleViewMenu")) {
-    if (ImGui::BeginMenu("Appearance")) {
-      if (ImGui::MenuItem("Activity Bar")) {
+    if (ImGui::BeginMenu(tg::ui::Tr("Appearance"))) {
+      if (ImGui::MenuItem(tg::ui::Tr("Activity Bar"))) {
         ExecuteCommand("view.toggleActivityBar");
       }
       ImGui::EndMenu();
     }
     ImGui::Separator();
-    if (ImGui::MenuItem("Explorer")) {
+    if (ImGui::MenuItem(tg::ui::Tr("Explorer"))) {
       ExecuteCommand(kShowExplorerCommand);
     }
-    if (ImGui::MenuItem("Search")) {
+    if (ImGui::MenuItem(tg::ui::Tr("Search"))) {
       ExecuteCommand(kShowSearchCommand);
     }
-    if (ImGui::MenuItem("Properties")) {
+    if (ImGui::MenuItem(tg::ui::Tr("Properties"))) {
       ExecuteCommand("view.toggleProperties");
     }
-    if (ImGui::MenuItem("Output")) {
+    if (ImGui::MenuItem(tg::ui::Tr("Output"))) {
       ExecuteCommand("view.toggleOutput");
     }
     if (!_parts.view_windows.empty()) {
       ImGui::Separator();
       for (const ViewWindow& view : _parts.view_windows) {
         const std::string command_id = view.command_id();
-        if (ImGui::MenuItem(view.title.c_str(), nullptr, false,
+        const std::string view_title = tg::ui::Tr(view.title);
+        if (ImGui::MenuItem(view_title.c_str(), nullptr, false,
                             _parts.commands.Enabled(command_id))) {
           ExecuteCommand(command_id);
         }
@@ -214,46 +239,46 @@ inline void Ui::ShowWindowTitleBar(
     }
     if (!_parts.monitor_views.empty()) {
       ImGui::Separator();
-      if (ImGui::MenuItem(kMonitorCommandLabel)) {
+      if (ImGui::MenuItem(tg::ui::Tr(kMonitorCommandLabel))) {
         FocusMonitorPrimary();
       }
     }
     ImGui::Separator();
-    if (ImGui::MenuItem("Primary Side Bar")) {
+    if (ImGui::MenuItem(tg::ui::Tr("Primary Side Bar"))) {
       ExecuteCommand(kTogglePrimarySideBarCommand);
     }
-    if (ImGui::MenuItem("Status Bar")) {
+    if (ImGui::MenuItem(tg::ui::Tr("Status Bar"))) {
       ExecuteCommand("view.toggleStatusBar");
     }
     ImGui::Separator();
-    if (ImGui::MenuItem("Reset Layout")) {
+    if (ImGui::MenuItem(tg::ui::Tr("Reset Layout"))) {
       ExecuteCommand("view.resetLayout");
     }
-    if (ImGui::MenuItem("Show Type Names")) {
+    if (ImGui::MenuItem(tg::ui::Tr("Show Type Names"))) {
       ExecuteCommand("editor.showTypeNames");
     }
     ImGui::EndPopup();
   }
   ImGui::SameLine(0.0f, kBetweenControlsEpx * ui_scale);
   // 点菜单名 Run 打开菜单。
-  if (TextAction("Run", WidgetMetrics{0.0f, 0.0f, false})) {
+  if (TextAction(tg::ui::Tr("Run"), WidgetMetrics{0.0f, 0.0f, false})) {
     ImGui::OpenPopup("##TitleRunMenu");
   }
   // Begin / End：Run 菜单。选 Run Graph 才跑当前图。
   if (ImGui::BeginPopup("##TitleRunMenu")) {
     // 列表为空没有任务可跑。
-    if (ImGui::MenuItem("Run Graph", nullptr, false,
+    if (ImGui::MenuItem(tg::ui::Tr("Run Graph"), nullptr, false,
                         _parts.commands.Enabled("graph.run"))) {
       ExecuteCommand("graph.run");
     }
     ImGui::EndPopup();
   }
   ImGui::SameLine(0.0f, kBetweenControlsEpx * ui_scale);
-  if (TextAction("Help", WidgetMetrics{0.0f, 0.0f, false})) {
+  if (TextAction(tg::ui::Tr("Help"), WidgetMetrics{0.0f, 0.0f, false})) {
     ImGui::OpenPopup("##TitleHelpMenu");
   }
   if (ImGui::BeginPopup("##TitleHelpMenu")) {
-    if (ImGui::MenuItem("Welcome")) {
+    if (ImGui::MenuItem(tg::ui::Tr("Welcome"))) {
       ExecuteCommand("help.welcome");
     }
     ImGui::EndPopup();
@@ -261,7 +286,8 @@ inline void Ui::ShowWindowTitleBar(
   // 紧挨 Help 右边；SameLine 回到 Help 那一行，避免掉到标题栏下沿被裁掉。
   if (!_parts.monitor_views.empty()) {
     ImGui::SameLine(0.0f, kBetweenControlsEpx * ui_scale);
-    if (TextAction(kNewMonitorCommandLabel, WidgetMetrics{0.0f, 0.0f, false})) {
+    if (TextAction(tg::ui::Tr(kNewMonitorCommandLabel),
+                   WidgetMetrics{0.0f, 0.0f, false})) {
       ExecuteCommand(kNewMonitorCommandId);
     }
   }
@@ -303,7 +329,7 @@ inline void Ui::ShowWindowTitleBar(
   }
   const char* command_center_label =
       _controller.hasProjectRoot() ? _controller.projectName().c_str()
-                                   : kUntitledProjectLabel;
+                                   : tg::ui::Tr(kUntitledProjectLabel);
   const float content_min_x = ImGui::GetWindowContentRegionMin().x;
   const float title_right_limit =
       content_max_x - caption_width - kBetweenControlsEpx * ui_scale;

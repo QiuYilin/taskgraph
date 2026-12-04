@@ -8,6 +8,8 @@
 # explorer_project_actions_test：主侧栏工程名行。
 # workbench_edits_test：编辑区拉线、主侧栏新建节点和新建图、连线变量。
 # workbench_clipboard_test：工作台剪切、复制、粘贴、原位复制和空格种类列表。
+# i18n_test：中英文切换、后注册覆盖与窗口稳定 ID。
+# node_description_test：Quick Pick 悬停说明窗与右键说明窗可缩放。
 
 find_package(GTest CONFIG REQUIRED)
 include(GoogleTest)
@@ -61,3 +63,11 @@ taskgraph_add_ui_gtest(workbench_clipboard_test)
 add_executable(undo_test undo_test.cpp)
 target_link_libraries(undo_test PRIVATE taskgraph::Core taskgraph::Ui)
 taskgraph_add_ui_gtest(undo_test)
+
+add_executable(i18n_test i18n_test.cpp)
+target_link_libraries(i18n_test PRIVATE taskgraph::Ui)
+taskgraph_add_ui_gtest(i18n_test)
+
+add_executable(node_description_test node_description_test.cpp)
+target_link_libraries(node_description_test PRIVATE taskgraph::Core taskgraph::Ui)
+taskgraph_add_ui_gtest(node_description_test)

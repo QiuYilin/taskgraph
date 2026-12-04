@@ -4,6 +4,7 @@
 #include "UiScale.hpp"
 #include "ActivityIcons.hpp"
 #include "WorkbenchParts.hpp"
+#include "I18n.hpp"
 
 #include <functional>
 #include <string>
@@ -43,7 +44,8 @@ inline void DrawActivityBar(const ActivityBarContext& context) {
       ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoCollapse |
       ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |
       ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_NoBringToFrontOnFocus;
-  if (ImGui::Begin(kActivityBarWindowName, nullptr, activity_flags)) {
+  const std::string window_name = tg::ui::ActivityBarWindowName();
+  if (ImGui::Begin(window_name.c_str(), nullptr, activity_flags)) {
     constexpr float kActivityActiveBorderEpx = 2.0f;
     const float ui_scale = UiScale();
     const float cell = kActivityBarWidthEpx * ui_scale;
@@ -94,7 +96,8 @@ inline void DrawActivityBar(const ActivityBarContext& context) {
       }
       // 悬停显示活动栏项说明。
       if (hovered && !item.tooltip.empty()) {
-        ImGui::SetTooltip("%s", item.tooltip.c_str());
+        const std::string tooltip = tg::ui::Tr(item.tooltip);
+        ImGui::SetTooltip("%s", tooltip.c_str());
       }
       // 点击执行注册的命令；点已经是当前项的图标则收起/展开主侧栏。
       if (clicked && !item.command.empty() && context.execute) {

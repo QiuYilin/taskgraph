@@ -1,10 +1,10 @@
 # 界面说明
 
-`Ui::Run()` 打开一套工作台，两个后端共用 core 与 `ui/model`。界面字符串用英文。本文先写 **ImGui 版**（默认后端，运行在 Hello ImGui 上），再写 **Qt 版**。
+`Ui::Run()` 打开一套工作台，两个后端共用 core 与 `ui/model`。ImGui 版的界面文案可在运行时切换 **English / 中文**；Qt 版仍为英文。本文先写 **ImGui 版**（默认后端，运行在 Hello ImGui 上），再写 **Qt 版**。
 
 工程是目录：`project.json`、`graphs/`、`assets/`。工程内路径存相对路径；业务会话在用户配置目录的 `taskgraph/session.json`。ImGui 版的窗口几何、停靠布局和主题由 Hello ImGui 写在当前工作目录的 `imgui.ini`。`simple-ui` 与 `simple-qt` 都把源码里的 `demo-project` 复制到可执行文件旁再打开，改图不会弄脏仓库。
 
-一个工程可以有多张 graph。节点属于创建它的那张 graph。种类要先 `registerNodeType`，编辑区里的新建、打开工程和粘贴都走这份登记；界面名默认去掉 type id 末尾的 `Node`，显式 caption 原样使用。怎么建工程、怎么 `run`，见仓库根目录的 README。
+一个工程可以有多张 graph。节点属于创建它的那张 graph。种类要先 `registerNodeType`，编辑区里的新建、打开工程和粘贴都走这份登记；界面名默认去掉 type id 末尾的 `Node`，显式 caption 原样使用。注册时还可传 `tg::NodeTypeText`（分类中文名、英文/中文说明、文档 URL），供 Quick Pick 悬停说明与辅助侧栏的 **Description** 页签使用；字段与注册写法见 [`node-description-i18n.md`](node-description-i18n.md)。怎么建工程、怎么 `run`，见仓库根目录的 README。
 
 # ImGui 版
 
@@ -16,7 +16,7 @@
 ├────┬────────────┬────────────────────────────┬──────────────┤
 │活动│ 主侧栏     │ 编辑区                      │ 辅助侧栏     │
 │栏  │ Explorer   │ 页签                        │ Properties   │
-│    │            │ 画布 / Welcome / 快捷键     │              │
+│    │            │ 画布 / Welcome / 快捷键     │ Description  │
 │    │            ├────────────────────────────┤              │
 │    │            │ 面板  Output                │              │
 ├────┴────────────┴────────────────────────────┴──────────────┤
@@ -34,7 +34,7 @@
 
 菜单栏从左到右是 **File**、**Edit**、**View**、**Run**、**Help**。注册了 monitor kind 时，**New Monitor** 紧挨在 **Help** 右边；每次点击都再新建一个独立窗口，用第一个注册 kind。没有注册 kind 时不显示。
 
-- **File**：New Project...、Open Project...、Open Recent、Save、Save As...。**Preferences > Theme** 在 Dark 与 Light 之间切换，立刻生效，由 Hello ImGui 记住，重启后恢复。**Preferences > Keyboard Shortcuts** 在编辑区打开快捷键页签。
+- **File**：New Project...、Open Project...、Open Recent、Save、Save As...。**Preferences > Theme** 在 Dark 与 Light 之间切换，立刻生效，由 Hello ImGui 记住，重启后恢复。**Preferences > Language** 在 **English** 与 **中文** 之间切换，立即重画界面并写入会话；下游翻译接入见 [`node-description-i18n.md`](node-description-i18n.md)。**Preferences > Keyboard Shortcuts** 在编辑区打开快捷键页签。
 - **Edit**：Undo、Redo、Cut、Copy、Paste、Delete。Undo/Redo 走全局栈（图操作与各页签节点操作统一排序），其余命令作用于当前选中的节点。
 - **View**：Appearance、Explorer、Search、Properties、Output、Monitor、Primary Side Bar、Status Bar、Reset Layout、Show Type Names。**Reset Layout** 恢复默认比例、清除最大化并重新停靠，不改各区域可见性。**Monitor** 在还没有 Monitor 窗口时，用第一个注册 kind 新建一个独立窗口；已经有窗口时不变。另外注册的独立视图窗口也列在这里：每个是可停靠的 ImGui 原生窗口，用标题栏上的关闭按钮关掉，没有铺满工作区的按钮。第一次出现在工作区中央。
 - **Run**：**Run Graph** 启动当前 graph 后立刻返回，不堵住这一帧。没有 graph，或当前 graph 已在跑时，这项不可用。其它 graph 可以同时跑。节点任务一返回，下一帧 Monitor 就能显示该节点的新输出。
@@ -56,17 +56,17 @@
 
 ## 主侧栏
 
-窗口标题随视图变化：**EXPLORER** 或 **SEARCH**。
+窗口标题随视图变化：**EXPLORER** 或 **SEARCH**（中文界面为 **资源管理器** / **搜索**）。
 
 ### Explorer
 
 有工程时，树根是工程名。鼠标悬停在这一行时，右侧出现 **+ Node**、**+ Graph** 和 **+ Paste**。这些按钮不在窗口标题上。
 
-**+ Node** 打开种类列表，只进入落点，不创建节点。没有 graph 时这个按钮不可用。**+ Graph** 新建一张空 graph，并立刻就地命名；不打开编辑区页签。**+ Paste** 把图剪贴板里的整图贴成新图（剪贴板空时不可用）。
+**+ Node** 打开种类列表，只进入落点，不创建节点。没有 graph 时这个按钮不可用。列表行显示节点 caption（英文原样），悬停某一行时右侧紧贴出现该种类的完整说明浮窗；说明随语言切换，离开列表行或关闭列表即隐藏。**+ Graph** 新建一张空 graph，并立刻就地命名；不打开编辑区页签。**+ Paste** 把图剪贴板里的整图贴成新图（剪贴板空时不可用）。
 
 每张 graph 占一行，下面只列出用这张 graph 创建的节点。还没有节点时，这一行仍然留着，下面是空的。点图名左边的箭头只展开或收起。点图名会清掉节点选中，并在编辑区打开这张图的页签。
 
-图的右键菜单：**New Node**、**Cut**、**Copy**、**Paste**、**Run**、**Rename**、**Delete**。节点：**Cut**、**Copy**、**Rename**、**Delete**。**New Node** 的落点规则和 **+ Node** 相同；图级的 **Cut**/**Copy**/**Paste** 走整图剪贴板（复制粘贴命名 `<源名>_copy`，剪切粘贴复用原名），**Paste** 贴的是图，节点 **Paste** 只在画布空白处；**Run** 跑这张图。
+图的右键菜单：**New Node**、**Cut**、**Copy**、**Paste**、**Run**、**Rename**、**Delete**。节点：**Cut**、**Copy**、**Rename**、**Delete**。节点说明在辅助侧栏的 **Description** 页签里跟随选中节点显示。**New Node** 的落点规则和 **+ Node** 相同；图级的 **Cut**/**Copy**/**Paste** 走整图剪贴板（复制粘贴命名 `<源名>_copy`，剪切粘贴复用原名），**Paste** 贴的是图，节点 **Paste** 只在画布空白处；**Run** 跑这张图。
 
 主侧栏有焦点、并且不在改文字时：**F2** 有选中节点就改该节点名，否则改当前图名；**Delete** 或 **Backspace** 有选中节点就删节点，否则删当前图；**Ctrl+C** / **Ctrl+X** 对选中项复制/剪切（选中节点则节点，选中图则整图），**Ctrl+V** 贴一张图。同一张图里节点 identifier 必须唯一，重名会被拒绝，不会自动加后缀。
 
@@ -102,7 +102,7 @@ graph 页签下面是画布。节点第一次出现时，工程里有坐标就�
 右键菜单：
 
 - 输入引脚：**Convert to Property**。
-- 节点：**Cut**、**Copy**、**Rename**、**Delete**。**Rename** 弹输入框改名，确认后进撤销栈。
+- 节点：**Cut**、**Copy**、**Rename**、**Delete**。**Rename** 弹输入框改名，确认后进撤销栈。节点说明在辅助侧栏的 **Description** 页签里跟随选中节点显示。
 - 空白处：**New Node**、**Paste**。剪贴板为空时 **Paste** 不可用。
 
 **Ctrl+C** 复制选中节点，以及这些节点之间的连线。只选中连线时不复制。**Ctrl+X** 剪切这些节点。**Ctrl+V** 贴到指针处。剪贴板只留在当前进程里，换工程或重置工程时清掉。macOS 上这些 Ctrl 组合键是 Command。
@@ -111,9 +111,11 @@ graph 页签下面是画布。节点第一次出现时，工程里有坐标就�
 
 ## 辅助侧栏
 
-这里是 **Properties**。
+这里固定有两个页签：**Properties**、**Description**。
 
-页签栏右侧有**最大化/还原**按钮；关闭在页签上，浮动时在标题栏上。最大化时隐藏所有其它停靠（主侧栏、编辑区、Output），只留活动栏、标题栏和状态栏；再点还原回到最大化前的布局。关闭等同于取消勾选 **View > Properties**，之后可从菜单重开。
+**Description** 跟随当前选中节点，显示该节点种类的 caption、`typeId`、分类和说明；注册了文档 URL 时还有 **Open Documentation**，用系统浏览器打开并保留 `#anchor`。没有选中节点、或选中的是连线时显示 `Select a node to see its description.`；种类已从注册表移除时显示 `Unknown node kind`。选中变化只更新内容，不自动切走 Properties；节点右键菜单不再提供 **Show Description**。
+
+页签栏右侧有**最大化/还原**按钮；关闭在 Properties 页签上，浮动时在标题栏上。最大化时隐藏所有其它停靠（主侧栏、编辑区、Output），只留活动栏、标题栏和状态栏，两个页签都保留；再点还原回到最大化前的布局。关闭等同于取消勾选 **View > Properties**，之后可从菜单重开。
 
 选中节点时，表有三列：**Name**、**Type**、**Value**。原生属性可以直接改。整数是 `int`，布尔是勾选框，字符串可以手输；数字直接输入，没有 `-` / `+` 步进按钮（与 Qt 版一致）。File / Directory 的路径框占满值列，**Browse...** 在下一行右对齐，打开系统选择框。按钮用 secondary 样式（2px 圆角、1px 半透明描边）；工程路径弹窗里 **OK** 是 primary，**Cancel** 是 secondary。图像和点云的值是导入文件的路径。
 
@@ -127,7 +129,7 @@ graph 页签下面是画布。节点第一次出现时，工程里有坐标就�
 
 - **View > Monitor**：还没有实例时，用第一个注册 kind 新建一个窗口；已经有实例时不变，不聚焦、不新建。
 - **New Monitor** 紧挨在标题栏 **Help** 右边。每次点击都再新建一个窗口，同样用第一个注册 kind。多种 kind 时暂不选择。没有注册 kind 时这个动作不出现。
-- 窗口使用 ImGui 标题栏和关闭按钮，可以拖进主停靠区。编辑区和 Explorer 不能叠进去，拖到边缘仍能劈出新格；Output 和 Properties 可以接收页签。首次出现时浮动在编辑区右上角（页签栏下方）；之后的位置和停靠由 ImGui ini 记住。刚新建的窗口会放到最前。停靠后关闭按钮在页签上，浮动时在标题栏上。
+- 窗口使用 ImGui 标题栏和关闭按钮，可以拖进主停靠区。编辑区和 Explorer 不能叠进去，拖到边缘仍能劈出新格；Output 和辅助侧栏可以接收页签。首次出现时浮动在编辑区右上角（页签栏下方）；之后的位置和停靠由 ImGui ini 记住。刚新建的窗口会放到最前。停靠后关闭按钮在页签上，浮动时在标题栏上。
 - 关闭按钮销毁该实例。一个模型窗口里如果还留着旧 session 的多个实例，每个实例仍各开一个原生窗口。
 - 内容首行工具栏：**Source**、**Follow Selection**。Source 先缩短，再窄时 Follow 变无标签复选框；必要时才进 `...` 菜单。
 - **Source** 打开带过滤框的 Quick Pick，按 `图名 / 节点 / 端口` 列出当前可用的输出；选择后关闭 Follow 并固定该来源。
@@ -205,7 +207,7 @@ ui.AddMonitorView(std::move(view));
 
 工作台有三套坐标，嵌套方式和 Qt 的父窗口、子窗口相同。每一套都是左上角为原点，x 向右，y 向下。子区域自己的 `(0, 0)` 在它的左上角；这个点在父区域里另有一个位置。
 
-`s` 是界面缩放，取 Hello ImGui 写的 `ImGuiStyle::FontScaleDpi`（`UiScale()`）；控件 padding / spacing 由 Hello ImGui 的 `ScaleAllSizes` 负责，自绘设计像素先乘 `s`，再拿去排窗口。字号基准固定为 14px，字体用 Hello ImGui 默认字体。
+`s` 是界面缩放，取 Hello ImGui 写的 `ImGuiStyle::FontScaleDpi`（`UiScale()`）；控件 padding / spacing 由 Hello ImGui 的 `ScaleAllSizes` 负责，自绘设计像素先乘 `s`，再拿去排窗口。字号基准固定为 14px，字体用 Hello ImGui 默认字体，再合并随 Ui assets 交付的 `NotoSansSC-Regular.otf` 中文字形（OFL）。字体缺失时只记 warning，英文界面不受影响；复制字体与 CMake 接线见 [`node-description-i18n.md`](node-description-i18n.md)。
 
 ### 屏幕坐标
 
