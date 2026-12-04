@@ -82,7 +82,7 @@ inline void Ui::ShowPickNodeKindPopup(
           hovered = true;
           hovered_caption = kind->caption;
           hovered_description =
-              std::string(tg::ui::NodeDescriptionText(*kind));
+              std::string(tg::ui::NodeDescriptionText(*kind, _type_descriptions));
           hovered_row_min = row_min;
         }
         continue;

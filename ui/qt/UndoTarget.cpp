@@ -38,6 +38,7 @@ bool QtUndoTarget::AddNode(const ClipboardNode& snapshot) {
   if (!snapshot.name.empty() && node->getName() != snapshot.name) {
     _graph.renameNode(node, snapshot.name);
   }
+  node->setRemark(snapshot.remark);
   const auto properties = node->getProperties();
   for (const ClipboardProperty& property : snapshot.properties) {
     for (std::size_t index = 0; index < properties.size(); ++index) {

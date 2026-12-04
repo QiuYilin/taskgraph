@@ -27,6 +27,7 @@
 #include "WorkbenchFocus.hpp"
 #include "WorkbenchParts.hpp"
 #include "NodeCatalog.hpp"
+#include "NodeTypeDescriptions.hpp"
 #include "ActivityIcons.hpp"
 #include "imgui_internal.h"
 #include <imgui-node-editor/imgui_node_editor.h>
@@ -140,6 +141,7 @@ class ImGuiUndoTarget : public ui::UndoTarget {
     if (!snapshot.name.empty() && node->getName() != snapshot.name) {
       graph->renameNode(node, snapshot.name);
     }
+    node->setRemark(snapshot.remark);
     ApplyClipboardProperties(*node, snapshot.properties);
     // 改成属性会先清默认值，所以露面方式在值之前恢复。
     for (const ClipboardInput& input : snapshot.inputs) {
@@ -267,6 +269,16 @@ class ImGuiUndoTarget : public ui::UndoTarget {
     return true;
   }
 
+  bool SetNodeRemark(const std::string& node_name, std::string remark) override {
+    auto node = FindNode(node_name);
+    if (node == nullptr) {
+      return false;
+    }
+    node->setRemark(std::move(remark));
+    controller->markDirty();
+    return true;
+  }
+
   bool SetPresentation(const std::string& node_name, unsigned int index,
                        tg::InputPresentation presentation) override {
     if (graph != nullptr && graph->isRunning()) {
@@ -342,6 +354,21 @@ struct ImGuiPropertyEditState {
   int property_index = 0;
   tg::PropertyValue old_value;
   bool active = false;
+};
+
+/** \brief Description 页签备注进入编辑前的旧值；Save 时提交撤销。 */
+struct ImGuiNodeRemarkEditState {
+  tg::Node* node = nullptr;
+  std::string before;
+};
+
+/** \brief My Catalog 的类型说明编辑弹窗状态。 */
+struct ImGuiTypeDescriptionEditState {
+  bool active = false;
+  bool open_requested = false;
+  std::string type_id;
+  std::string buffer;
+  bool focus = false;
 };
 
 /** \brief 鼠标按下时的节点坐标；松开后比对，一次拖动只记一条命令。 */
@@ -484,20 +511,53 @@ class Ui : public UiBase<Ui> {
     }
   }
 
-  void SetSecondarySideBarVisible(bool visible) {
+  void SetPropertiesVisible(bool visible) {
     // 可见性没变就不重建停靠。
-    if (_parts.secondary_sidebar_visible == visible) {
+    if (_parts.properties_visible == visible) {
       return;
     }
-    _parts.secondary_sidebar_visible = visible;
-    ClearMaximizedView();
-    _workbench_layout_dirty = true;
+    _parts.properties_visible = visible;
     _dockable_windows_dirty = true;
+    _workbench_layout_dirty = true;
     // 重新显示时聚焦属性；隐藏时清掉指向它的待聚焦标签。
     if (visible) {
       _pending_focus_dockable = tg::ui::PropertiesWindowName();
     } else if (_pending_focus_dockable == tg::ui::PropertiesWindowName()) {
       _pending_focus_dockable.clear();
+    }
+    SyncSecondarySideBarVisibility();
+  }
+
+  void SetDescriptionVisible(bool visible) {
+    // 可见性没变就不重建停靠。
+    if (_parts.description_visible == visible) {
+      return;
+    }
+    _parts.description_visible = visible;
+    _dockable_windows_dirty = true;
+    _workbench_layout_dirty = true;
+    // 重新显示时聚焦说明；隐藏时清掉指向它的待聚焦标签。
+    if (visible) {
+      _pending_focus_dockable = tg::ui::NodeDescriptionWindowName();
+    } else if (_pending_focus_dockable == tg::ui::NodeDescriptionWindowName()) {
+      _pending_focus_dockable.clear();
+    }
+    SyncSecondarySideBarVisibility();
+  }
+
+  // 辅助侧栏是否显示由两个页签的可见性决定；两个都关掉才隐藏整块区域。
+  void SyncSecondarySideBarVisibility() {
+    const bool visible =
+        _parts.properties_visible || _parts.description_visible;
+    if (_parts.secondary_sidebar_visible == visible) {
+      return;
+    }
+    _parts.secondary_sidebar_visible = visible;
+    _workbench_layout_dirty = true;
+    _dockable_windows_dirty = true;
+    // 两个页签都关闭时最大化区域没有内容可留。
+    if (!visible) {
+      ClearMaximizedView();
     }
   }
 
@@ -764,9 +824,14 @@ class Ui : public UiBase<Ui> {
                   SetPrimarySideBarVisible(!_parts.primary_sidebar_visible);
                 }});
     AddCommand({"view.toggleProperties", "Properties", "View", "", {},
-                [this] { return _parts.secondary_sidebar_visible; },
+                [this] { return _parts.properties_visible; },
                 [this] {
-                  SetSecondarySideBarVisible(!_parts.secondary_sidebar_visible);
+                  SetPropertiesVisible(!_parts.properties_visible);
+                }});
+    AddCommand({"view.toggleDescription", "Description", "View", "", {},
+                [this] { return _parts.description_visible; },
+                [this] {
+                  SetDescriptionVisible(!_parts.description_visible);
                 }});
     AddCommand({"view.toggleOutput", "Output", "View", "", {},
                 [this] { return _parts.panel_visible; },
@@ -828,6 +893,7 @@ class Ui : public UiBase<Ui> {
     _session = UiSession::load();
     _session_loaded = true;
     _catalog = NodeCatalog::LoadOrCreateDefault(_controller.nodeTypes());
+    _type_descriptions = NodeTypeDescriptions::LoadOrCreate();
     tg::ui::SetLanguage(
         tg::ui::LanguageFromId(_session.ui_language)
             .value_or(tg::ui::Language::English));
@@ -1019,14 +1085,15 @@ class Ui : public UiBase<Ui> {
     HandleExplorerShortcuts(graphs);
 
     // 页签栏右侧的最大化/还原按钮，盖在原生停靠页签上。
-    const std::string properties_window = tg::ui::PropertiesWindowName();
+    const std::string secondary_action_window = SecondarySideBarActionWindow(
+        _parts.properties_visible, _parts.description_visible);
     const std::string output_window = tg::ui::OutputWindowName();
-    if (_parts.secondary_sidebar_visible &&
+    if (_parts.secondary_sidebar_visible && !secondary_action_window.empty() &&
         _maximized_view != MaximizedView::Output) {
       const bool properties_maximized =
           _maximized_view == MaximizedView::Properties;
       if (DrawDockTabAction(
-              "##PropertiesTabAction", properties_window.c_str(),
+              "##SecondarySideBarTabAction", secondary_action_window.c_str(),
               properties_maximized,
               properties_maximized
                   ? tg::ui::Tr(kPropertiesRestoreTooltip)
@@ -1766,6 +1833,43 @@ class Ui : public UiBase<Ui> {
                        _property_edit.old_value, after);
   }
 
+  // 提交备注编辑：先恢复旧值，再让命令写入新值，避免写两次。
+  void RecordNodeRemarkEdit(tg::Graph& graph,
+                            const std::shared_ptr<tg::Node>& node,
+                            const std::string& before,
+                            const std::string& after) {
+    // 文本没变就不占撤销栈。
+    if (node == nullptr || before == after) {
+      return;
+    }
+    node->setRemark(before);
+    PushUndo(graph,
+             std::make_unique<ui::SetNodeRemarkCommand>(
+                 node->getName(), before, after),
+             false);
+  }
+
+  // 保存工程前提交正在编辑的备注，避免 File > Save 漏掉未点 Save 的文本。
+  void CommitNodeRemarkEditIfEditing() {
+    if (!_remark_editing) {
+      return;
+    }
+    // 节点可能不在当前图下标，按指针在所有图里找一次。
+    for (const auto& graph : _controller.getGraphs()) {
+      const std::shared_ptr<tg::Node> node =
+          FindNodeInGraph(graph, _remark_edit.node);
+      if (node != nullptr) {
+        RecordNodeRemarkEdit(*graph, node, _remark_edit.before,
+                             _remark_buffer);
+        break;
+      }
+    }
+    _remark_editing = false;
+    _remark_edit_focus = false;
+    _remark_edit = ImGuiNodeRemarkEditState{};
+    _remark_buffer.clear();
+  }
+
   // 切换输入露面：改为属性前记下会被断开的入边，撤销时先露面再连回。
   void ConvertInputPresentation(const std::shared_ptr<tg::Graph>& graph,
                                 const std::shared_ptr<tg::Node>& node,
@@ -2125,6 +2229,7 @@ class Ui : public UiBase<Ui> {
       std::shared_ptr<tg::Node>& selected_node, bool& explorer_focused);
   void ShowNodeCatalogSideBar();
   void PersistNodeCatalog();
+  void PersistTypeDescriptions();
   void ShowEditorArea();
   void ShowSecondarySideBar(
       const std::vector<std::shared_ptr<tg::Graph>>& graphs,
@@ -2821,6 +2926,8 @@ class Ui : public UiBase<Ui> {
   }
 
   void SaveCurrentProject() {
+    // File > Save 也要提交正在编辑的 Note，不能只保存节点旧值。
+    CommitNodeRemarkEditIfEditing();
     if (!_controller.hasProjectRoot()) {
       BeginProjectPathDialog(ProjectPathAction::SaveAs);
       return;
@@ -2850,6 +2957,8 @@ class Ui : public UiBase<Ui> {
         return;
       }
     } else if (_path_action == ProjectPathAction::SaveAs) {
+      // 从 File > Save As 进来时也要提交正在编辑的 Note。
+      CommitNodeRemarkEditIfEditing();
       SyncNodePosesFromEditor();
       if (!_controller.saveProjectAs(root, MakePoseGetter())) {
         tg::logError("Save project as failed: {}", root.string());
@@ -2883,6 +2992,10 @@ class Ui : public UiBase<Ui> {
   std::uint64_t _next_edit_seq = 0;
   ImGuiMoveSnapshot _move_snapshot;
   ImGuiPropertyEditState _property_edit;
+  ImGuiNodeRemarkEditState _remark_edit;
+  bool _remark_editing = false;
+  bool _remark_edit_focus = false;
+  std::string _remark_buffer;
   // 进程内节点剪贴板。不进系统剪贴板，换工程时丢掉。
   NodeClipboard _node_clipboard;
   // 进程内图剪贴板（整图：图名 + 节点/边/坐标），与节点剪贴板分开。
@@ -2940,6 +3053,9 @@ class Ui : public UiBase<Ui> {
   std::string _search_filter;
   // 用户节点目录；只影响新建节点候选，不写工程文件。
   NodeCatalog _catalog;
+  // 用户对节点类型内置说明的覆盖；只影响显示，不写工程文件。
+  NodeTypeDescriptions _type_descriptions;
+  ImGuiTypeDescriptionEditState _type_description_edit;
   std::string _catalog_filter;
   NodeCatalogPath _catalog_selected_folder;
   std::unordered_set<std::string> _catalog_collapsed;

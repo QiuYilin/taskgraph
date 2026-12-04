@@ -680,8 +680,50 @@ TEST(Project, NonPathStringStaysAbsoluteWhileFileRelativizes) {
   std::filesystem::remove_all(root, error);
 }
 
-TEST(Project, LoadsV2AndV3Manifests) {
-  for (const unsigned int version : {2u, 3u}) {
+TEST(Project, NodeRemarkRoundtrip) {
+  const std::filesystem::path root =
+      MakeTempRoot("taskgraph-project-test-node-remark");
+  std::error_code error;
+
+  tg::Controller writer;
+  RegisterTypes(writer);
+  auto graph = std::make_shared<tg::Graph>("Notes");
+  auto source = std::make_shared<SourceNode>();
+  graph->addNode(source);
+  EXPECT_TRUE(graph->renameNode(source, "SourceA")) << "rename source";
+  source->setRemark("keep this note");
+  writer.addGraph(graph);
+  EXPECT_TRUE(writer.saveProjectAs(root)) << "save remark project";
+
+  const auto read_text = [](const std::filesystem::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    std::ostringstream buffer;
+    buffer << input.rdbuf();
+    return buffer.str();
+  };
+  const std::string graph_text =
+      read_text(root / tg::ProjectIo::graphFileRelativePath(0));
+  EXPECT_NE(graph_text.find("\"remark\": \"keep this note\""),
+            std::string::npos)
+      << "remark written to graph json";
+  const std::string manifest_text =
+      read_text(root / tg::kProjectManifestFileName);
+  EXPECT_NE(manifest_text.find("\"fileVersion\": 4"), std::string::npos)
+      << "manifest uses fileVersion 4";
+
+  tg::Controller reader;
+  RegisterTypes(reader);
+  EXPECT_TRUE(reader.openProject(root)) << "open remark project";
+  ASSERT_EQ(reader.getGraphs().size(), std::size_t{1});
+  ASSERT_EQ(reader.getGraphs()[0]->getNodes().size(), std::size_t{1});
+  EXPECT_EQ(reader.getGraphs()[0]->getNodes()[0]->remark(),
+            "keep this note");
+
+  std::filesystem::remove_all(root, error);
+}
+
+TEST(Project, LoadsV2V3AndV4Manifests) {
+  for (const unsigned int version : {2u, 3u, 4u}) {
     const std::filesystem::path root = MakeTempRoot(
         ("taskgraph-project-test-v" + std::to_string(version)).c_str());
     std::error_code error;

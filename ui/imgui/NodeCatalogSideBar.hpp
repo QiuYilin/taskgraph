@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -17,11 +18,23 @@ inline constexpr const char* kCatalogDragHintArrow = "\xE2\x86\x93";
 inline constexpr const char* kCatalogDragPayload = "NodeCatalogItem";
 inline constexpr const char* kCatalogNewFolderName = "New Folder";
 inline constexpr int kCatalogFolderNameMaxAttempts = 1000;
+inline constexpr const char* kCatalogDescriptionPopupIdSuffix =
+    "###CatalogEditDescription";
+inline constexpr float kCatalogDescriptionPopupWidthEpx = 420.0f;
+inline constexpr int kCatalogDescriptionLineCount = 6;
+inline constexpr std::size_t kCatalogDescriptionMinCapacity = 256;
 
 inline void Ui::PersistNodeCatalog() {
   if (!_catalog.Save()) {
     tg::logError("Save node catalog failed: {}",
                  NodeCatalog::filePath().string());
+  }
+}
+
+inline void Ui::PersistTypeDescriptions() {
+  if (!_type_descriptions.Save()) {
+    tg::logError("Save node type descriptions failed: {}",
+                 NodeTypeDescriptions::filePath().string());
   }
 }
 
@@ -166,10 +179,13 @@ inline void Ui::ShowNodeCatalogSideBar() {
     ImGui::PushID(row.kind->type_id.c_str());
     ImGui::Selectable(row.kind->caption.c_str(), false,
                       ImGuiSelectableFlags_SpanAllColumns);
-    if (ImGui::IsItemHovered() && !row.kind->text.description_en.empty()) {
-      ImGui::SetTooltip("%s",
-                        std::string(tg::ui::NodeDescriptionText(*row.kind))
-                            .c_str());
+    if (ImGui::IsItemHovered()) {
+      const std::string_view description =
+          tg::ui::NodeDescriptionText(*row.kind, _type_descriptions);
+      // 覆盖为空且内置说明也为空时，不画空 tooltip。
+      if (!description.empty()) {
+        ImGui::SetTooltip("%s", std::string(description).c_str());
+      }
     }
     begin_available_drag(*row.kind);
     // 右键加入当前选中文件夹；没有选中就加到根。
@@ -332,8 +348,12 @@ inline void Ui::ShowNodeCatalogSideBar() {
         _catalog_selected_folder = parent_path;
       }
       if (kind != nullptr && ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("%s", std::string(tg::ui::NodeDescriptionText(*kind))
-                                  .c_str());
+        const std::string_view description =
+            tg::ui::NodeDescriptionText(*kind, _type_descriptions);
+        // 没有说明文字时不画空 tooltip。
+        if (!description.empty()) {
+          ImGui::SetTooltip("%s", std::string(description).c_str());
+        }
       }
       begin_catalog_drag(item, path);
       const ImVec2 row_min = ImGui::GetItemRectMin();
@@ -343,6 +363,17 @@ inline void Ui::ShowNodeCatalogSideBar() {
           (row_min.y + row_max.y) * kCatalogDropInsertBeforeRatio;
       set_drop_target(parent_path, insert_before ? index : index + 1);
       if (ImGui::BeginPopupContextItem("CatalogNodeContext")) {
+        // 只有已注册种类才有内置说明可覆盖。
+        if (kind != nullptr &&
+            ImGui::MenuItem(tg::ui::Tr("Edit Description"))) {
+          const std::string_view description =
+              tg::ui::NodeDescriptionText(*kind, _type_descriptions);
+          _type_description_edit.active = true;
+          _type_description_edit.open_requested = true;
+          _type_description_edit.type_id = kind->type_id;
+          _type_description_edit.buffer = std::string(description);
+          _type_description_edit.focus = true;
+        }
         if (ImGui::MenuItem(tg::ui::Tr("Delete"))) {
           _catalog_pending_remove = path;
         }
@@ -435,6 +466,80 @@ inline void Ui::ShowNodeCatalogSideBar() {
   if (catalog_changed) {
     PersistNodeCatalog();
   }
+
+  const std::string description_popup =
+      std::string(tg::ui::Tr("Edit Description")) +
+      kCatalogDescriptionPopupIdSuffix;
+  // 右键菜单只登记请求；弹窗在树画完之后打开，避免嵌在菜单 popup 里。
+  if (_type_description_edit.open_requested) {
+    ImGui::OpenPopup(description_popup.c_str());
+    _type_description_edit.open_requested = false;
+  }
+  // Begin / End：My Catalog 的类型说明编辑弹窗，保存到用户配置。
+  if (_type_description_edit.active) {
+    const float ui_scale = UiScale();
+    const float popup_width = kCatalogDescriptionPopupWidthEpx * ui_scale;
+    ImGui::SetNextWindowSizeConstraints(ImVec2(popup_width, 0.0f),
+                                        ImVec2(popup_width, FLT_MAX));
+    if (ImGui::BeginPopupModal(description_popup.c_str(),
+                               &_type_description_edit.active,
+                               ImGuiWindowFlags_AlwaysAutoResize)) {
+      const tg::NodeTypeInfo* edited_kind =
+          tg::ui::FindNodeType(_controller, _type_description_edit.type_id);
+      // 种类已从注册表移除时仍允许保存覆盖，按 type_id 保留。
+      if (edited_kind != nullptr) {
+        ImGui::TextUnformatted(edited_kind->caption.c_str());
+        ImGui::TextDisabled("%s", edited_kind->type_id.c_str());
+      } else {
+        ImGui::TextDisabled("%s", _type_description_edit.type_id.c_str());
+      }
+      if (_type_description_edit.buffer.capacity() <
+          kCatalogDescriptionMinCapacity) {
+        _type_description_edit.buffer.reserve(kCatalogDescriptionMinCapacity);
+      }
+      const std::size_t description_buffer_size =
+          _type_description_edit.buffer.capacity() + kTextTerminatorSize;
+      if (_type_description_edit.focus) {
+        ImGui::SetKeyboardFocusHere();
+        _type_description_edit.focus = false;
+      }
+      ImGui::InputTextMultiline(
+          "##TypeDescription", _type_description_edit.buffer.data(),
+          description_buffer_size,
+          ImVec2(-FLT_MIN,
+                 ImGui::GetTextLineHeight() *
+                     static_cast<float>(kCatalogDescriptionLineCount)),
+          ImGuiInputTextFlags_CallbackResize, ResizePropertyText,
+          &_type_description_edit.buffer);
+      const bool save_pressed =
+          Button(tg::ui::Tr("Save"), ButtonKind::Primary);
+      ImGui::SameLine();
+      const bool reset_pressed = Button(tg::ui::Tr("Reset to Default"));
+      ImGui::SameLine();
+      const bool cancel_pressed = Button(tg::ui::Tr("Cancel"));
+      // 空白文本等于删除覆盖，回到注册表内置说明。
+      if (save_pressed) {
+        _type_descriptions.Set(_type_description_edit.type_id,
+                               _type_description_edit.buffer);
+        PersistTypeDescriptions();
+        _type_description_edit.active = false;
+        ImGui::CloseCurrentPopup();
+      } else if (reset_pressed) {
+        _type_descriptions.Remove(_type_description_edit.type_id);
+        PersistTypeDescriptions();
+        _type_description_edit.active = false;
+        ImGui::CloseCurrentPopup();
+      } else if (cancel_pressed) {
+        _type_description_edit.active = false;
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::EndPopup();
+    } else {
+      // 弹窗被 Esc 或右上角关闭时清掉编辑状态，避免下一帧继续尝试打开。
+      _type_description_edit.active = false;
+    }
+  }
+
   // 松开左键后清掉拖拽来源；落点已在同一帧处理完。
   if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
     _catalog_drag.active = false;

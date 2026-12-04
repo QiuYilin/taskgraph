@@ -8,8 +8,8 @@ inline void Ui::ShowSecondarySideBar(
     const std::vector<std::shared_ptr<tg::Graph>>& graphs,
     const std::shared_ptr<tg::Node>& selected_node) {
   // Begin / End：辅助侧栏属性表（对照 Secondary Side Bar，保留停靠页签）。
-  // 最大化 Output 时属性表让位。
-  if (_parts.secondary_sidebar_visible &&
+  // 最大化 Output 时属性表让位；Properties 页签单独关闭时只收起这一页。
+  if (_parts.secondary_sidebar_visible && _parts.properties_visible &&
       _maximized_view != MaximizedView::Output) {
     const std::string properties_window = tg::ui::PropertiesWindowName();
     ShowDockTab(properties_window.c_str());
@@ -18,7 +18,7 @@ inline void Ui::ShowSecondarySideBar(
     const bool content_visible =
         ImGui::Begin(properties_window.c_str(), &properties_open);
     if (!properties_open) {
-      SetSecondarySideBarVisible(false);
+      SetPropertiesVisible(false);
     }
     if (content_visible) {
       constexpr int kPropertyTableColumnCount = 3;

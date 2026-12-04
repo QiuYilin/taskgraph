@@ -27,6 +27,8 @@ constexpr char kIntDataId[] = "IntData";
 constexpr char kIntDataName[] = "Int";
 constexpr char kNumberProperty[] = "number";
 constexpr char kLabelProperty[] = "label";
+constexpr char kOldRemark[] = "old note";
+constexpr char kNewRemark[] = "new note";
 
 class UndoKindNode : public tg::Node {
  public:
@@ -93,6 +95,7 @@ class GraphTarget : public ui::UndoTarget {
     if (!snapshot.name.empty() && node->getName() != snapshot.name) {
       _graph.renameNode(node, snapshot.name);
     }
+    node->setRemark(snapshot.remark);
     ApplyClipboardProperties(*node, snapshot.properties);
     for (const ClipboardInput& input : snapshot.inputs) {
       _graph.setInputPresentation(node, input.index, input.presentation);
@@ -168,6 +171,16 @@ class GraphTarget : public ui::UndoTarget {
       return false;
     }
     return _graph.renameNode(node, to);
+  }
+
+  bool SetNodeRemark(const std::string& node_name,
+                     std::string remark) override {
+    auto node = Find(node_name);
+    if (node == nullptr) {
+      return false;
+    }
+    node->setRemark(std::move(remark));
+    return true;
   }
 
   bool SetPresentation(const std::string& node_name, unsigned int index,
@@ -365,6 +378,24 @@ TEST(Undo, SetPropertyCommand) {
   EXPECT_EQ(std::get<int>(properties.front()->value), kOldNumber);
   ASSERT_TRUE(stack.Redo(target));
   EXPECT_EQ(std::get<int>(properties.front()->value), kNewNumber);
+}
+
+TEST(Undo, SetNodeRemarkCommand) {
+  tg::Controller controller;
+  RegisterKind(controller);
+  tg::Graph graph("Graph");
+  GraphTarget target(controller, graph);
+  auto node = AddNode(graph, controller, "Alpha");
+  node->setRemark(kOldRemark);
+  ui::UndoStack stack;
+  ASSERT_TRUE(stack.Push(std::make_unique<ui::SetNodeRemarkCommand>(
+                             "Alpha", kOldRemark, kNewRemark),
+                         target, false));
+  EXPECT_EQ(node->remark(), kNewRemark);
+  ASSERT_TRUE(stack.Undo(target));
+  EXPECT_EQ(node->remark(), kOldRemark);
+  ASSERT_TRUE(stack.Redo(target));
+  EXPECT_EQ(node->remark(), kNewRemark);
 }
 
 TEST(Undo, RenameRejectsDuplicateWithoutStackEntry) {

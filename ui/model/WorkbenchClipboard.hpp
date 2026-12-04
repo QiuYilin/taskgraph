@@ -339,6 +339,7 @@ struct ClipboardInput {
 struct ClipboardNode {
   std::string type_id;
   std::string name;
+  std::string remark;
   float x = 0.0f;
   float y = 0.0f;
   std::vector<ClipboardProperty> properties;
@@ -490,6 +491,7 @@ inline NodeClipboard CaptureNodeClipboard(
     ClipboardNode stored;
     stored.type_id = sample.node->typeId();
     stored.name = sample.node->getName();
+    stored.remark = sample.node->remark();
     stored.x = sample.x;
     stored.y = sample.y;
     for (const auto& property : sample.node->getProperties()) {
@@ -568,6 +570,7 @@ inline std::vector<std::shared_ptr<tg::Node>> PasteNodeClipboard(
     if (!stored.name.empty()) {
       graph.renameNode(node, stored.name);
     }
+    node->setRemark(stored.remark);
     ApplyClipboardProperties(*node, stored.properties);
     // 改成属性会先把绑定值清成默认，所以值要写在露面方式之后。
     for (const ClipboardInput& input : stored.inputs) {

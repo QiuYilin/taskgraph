@@ -30,6 +30,8 @@ inline constexpr float kFlowNodeSelRectFillAlpha = 0.25f;
 inline constexpr float kFlowNodeSelRectBorderAlpha = 0.50f;
 inline constexpr float kFlowPinRectFillAlpha = 0.35f;
 inline constexpr float kFlowPinRectBorderAlpha = 0.50f;
+// 画布失焦时选中环仍保留 focus 蓝，只降低透明度。
+inline constexpr float kFlowInactiveSelectionBorderAlpha = 0.55f;
 
 inline constexpr int kExplorerRenameStyleVarCount = 3;
 inline constexpr int kExplorerRenameStyleColorCount = 4;
@@ -411,14 +413,13 @@ static void ApplyFlowCanvasTheme(ax::NodeEditor::Style& editor_style,
       ToImVec4(t.editor_group_border);
   editor_style.Colors[ax::NodeEditor::StyleColor_HovNodeBorder] =
       ToImVec4(t.list_hover_background);
-  // 编辑区持有焦点时选中环用 focusBorder，失焦则与节点平时的边同色。
-  if (editor_focused) {
-    editor_style.Colors[ax::NodeEditor::StyleColor_SelNodeBorder] =
-        ToImVec4(t.focus_border);
-  } else {
-    editor_style.Colors[ax::NodeEditor::StyleColor_SelNodeBorder] =
-        ToImVec4(t.editor_group_border);
-  }
+  // 失焦时保留选中环，只降低 focus 蓝的透明度，不退到普通边框色。
+  editor_style.Colors[ax::NodeEditor::StyleColor_SelNodeBorder] =
+      ToImVec4(editor_focused
+                   ? t.focus_border
+                   : theme_detail::WithAlpha(
+                         t.focus_border,
+                         kFlowInactiveSelectionBorderAlpha));
   editor_style.Colors[ax::NodeEditor::StyleColor_NodeSelRect] =
       ToImVec4(theme_detail::WithAlpha(t.focus_border, kFlowNodeSelRectFillAlpha));
   editor_style.Colors[ax::NodeEditor::StyleColor_NodeSelRectBorder] =

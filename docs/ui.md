@@ -2,7 +2,7 @@
 
 `Ui::Run()` 打开一套工作台，两个后端共用 core 与 `ui/model`。ImGui 版的界面文案可在运行时切换 **English / 中文**；Qt 版仍为英文。本文先写 **ImGui 版**（默认后端，运行在 Hello ImGui 上），再写 **Qt 版**。
 
-工程是目录：`project.json`、`graphs/`、`assets/`。工程内路径存相对路径；业务会话在用户配置目录的 `taskgraph/session.json`。ImGui 版的窗口几何、停靠布局和主题由 Hello ImGui 写在当前工作目录的 `imgui.ini`。`simple-ui` 与 `simple-qt` 都把源码里的 `demo-project` 复制到可执行文件旁再打开，改图不会弄脏仓库。
+工程是目录：`project.json`、`graphs/`、`assets/`。工程内路径存相对路径；业务会话在用户配置目录的 `taskgraph/session.json`。ImGui 版的窗口几何、停靠布局和主题由 Hello ImGui 写在当前工作目录的 `imgui.ini`。工程文件当前是 `fileVersion` 4；节点实例备注以 `remark` 存在 graph JSON，空备注不写，v1/v2/v3 仍可载入。`simple-ui` 与 `simple-qt` 都把源码里的 `demo-project` 复制到可执行文件旁再打开，改图不会弄脏仓库。
 
 一个工程可以有多张 graph。节点属于创建它的那张 graph。种类要先 `registerNodeType`，编辑区里的新建、打开工程和粘贴都走这份登记；界面名默认去掉 type id 末尾的 `Node`，显式 caption 原样使用。注册时还可传 `tg::NodeTypeText`（分类中文名、英文/中文说明、文档 URL），供 Quick Pick 悬停说明与辅助侧栏的 **Description** 页签使用；字段与注册写法见 [`node-description-i18n.md`](node-description-i18n.md)。怎么建工程、怎么 `run`，见仓库根目录的 README。ImGui 工作台另有一份用户目录 `%APPDATA%/taskgraph/node_catalog.json`（其它平台在对应的用户配置目录），只决定新建节点时的候选，不写进工程文件；工程里已有节点仍按注册表加载和运行。
 
@@ -36,7 +36,7 @@
 
 - **File**：New Project...、Open Project...、Open Recent、Save、Save As...。**Preferences > Theme** 在 Dark 与 Light 之间切换，立刻生效，由 Hello ImGui 记住，重启后恢复。**Preferences > Language** 在 **English** 与 **中文** 之间切换，立即重画界面并写入会话；下游翻译接入见 [`node-description-i18n.md`](node-description-i18n.md)。**Preferences > Keyboard Shortcuts** 在编辑区打开快捷键页签。
 - **Edit**：Undo、Redo、Cut、Copy、Paste、Delete。Undo/Redo 走全局栈（图操作与各页签节点操作统一排序），其余命令作用于当前选中的节点。
-- **View**：Appearance、Explorer、Search、Node Catalog、Properties、Output、Monitor、Primary Side Bar、Status Bar、Reset Layout、Show Type Names。**Reset Layout** 恢复默认比例、清除最大化并重新停靠，不改各区域可见性。**Monitor** 在还没有 Monitor 窗口时，用第一个注册 kind 新建一个独立窗口；已经有窗口时不变。另外注册的独立视图窗口也列在这里：每个是可停靠的 ImGui 原生窗口，用标题栏上的关闭按钮关掉，没有铺满工作区的按钮。第一次出现在工作区中央。
+- **View**：Appearance、Explorer、Search、Node Catalog、Properties、Description、Output、Monitor、Primary Side Bar、Status Bar、Reset Layout、Show Type Names。**Properties** 和 **Description** 分别开关辅助侧栏的两个页签，两个都关掉时整个辅助侧栏隐藏。**Reset Layout** 恢复默认比例、清除最大化并重新停靠，不改各区域可见性。**Monitor** 在还没有 Monitor 窗口时，用第一个注册 kind 新建一个独立窗口；已经有窗口时不变。另外注册的独立视图窗口也列在这里：每个是可停靠的 ImGui 原生窗口，用标题栏上的关闭按钮关掉，没有铺满工作区的按钮。第一次出现在工作区中央。
 - **Run**：**Run Graph** 启动当前 graph 后立刻返回，不堵住这一帧。没有 graph，或当前 graph 已在跑时，这项不可用。其它 graph 可以同时跑。节点任务一返回，下一帧 Monitor 就能显示该节点的新输出。
 - **Help**：**Welcome** 打开 Welcome 页签。
 
@@ -78,13 +78,13 @@
 
 ### Node Catalog
 
-用户目录分上下两块：上面 **Available** 是只读的全量注册表来源，带过滤框；下面 **My Catalog** 是可编辑的目录树。两段之间用向下箭头和 `Drag into My Catalog` 提示拖拽入口。文件在用户配置目录的 `taskgraph/node_catalog.json`（Windows 是 `%APPDATA%/taskgraph/node_catalog.json`），只有 `schema_version`、文件夹和 `type_id` 条目，不存 caption、说明或工程数据。
+用户目录分上下两块：上面 **Available** 是只读的全量注册表来源，带过滤框；下面 **My Catalog** 是可编辑的目录树。两段之间用向下箭头和 `Drag into My Catalog` 提示拖拽入口。文件在用户配置目录的 `taskgraph/node_catalog.json`（Windows 是 `%APPDATA%/taskgraph/node_catalog.json`），只有 `schema_version`、文件夹和 `type_id` 条目，不存 caption、说明或工程数据。用户对节点种类说明的覆盖另存为 `taskgraph/node_type_descriptions.json`（`schema_version` 加 `descriptions` 映射），只影响显示，不写进目录文件，也不写进工程。
 
 第一次启动、文件不存在时，按 `controller.nodeTypes()` 生成默认目录：非空 category 变成一个文件夹，空 category 的条目放在根，顺序与注册顺序一致。之后只按文件内容加载，不再拿注册表自动补齐；新增注册的种类只出现在 **Available**，需要手动拖进去。
 
 - **Available**：按 category 分组列出全部已登记种类，只读，不提供改名或删除；过滤匹配 caption 和分类名。
 - 添加节点：把 Available 行拖到 My Catalog 的文件夹或根；或右键 Available 行选 **Add to My Catalog**，加到当前选中的文件夹（没有选中就加到根）。没有双击添加。
-- **My Catalog**：文件夹只从根行或文件夹行右键菜单新建，不在视图上方放单独按钮；文件夹可就地重命名、删除；节点条目可移除；文件夹和条目都可拖动排序，拖到文件夹行下半部分放进文件夹，拖到上半部分插到它前面。
+- **My Catalog**：文件夹只从根行或文件夹行右键菜单新建，不在视图上方放单独按钮；文件夹可就地重命名、删除；节点条目可移除；文件夹和条目都可拖动排序，拖到文件夹行下半部分放进文件夹，拖到上半部分插到它前面。节点条目右键 **Edit Description** 可覆盖该种类的内置说明；保存后 Description 页签、Available / My Catalog 的悬停说明和 Quick Pick 悬停说明都使用覆盖文本。**Reset to Default** 或清空保存后恢复内置说明。覆盖按 `type_id` 保留，未注册的种类重新注册后继续生效。
 - 失效 `type_id`：文件里保留，重新注册后恢复；**My Catalog** 和 **PickNodeKind** 都显示 `type_id (Missing kind)`，选择窗口里置灰、不可选，可手动移除。
 - 空文件夹：**My Catalog** 和 **PickNodeKind** 都显示文件夹标题；选择窗口里只是分组标题，不能选。
 - 每次修改立即写回目录文件。删除目录项只影响新建候选，不删除工程里的节点，也不影响已有节点的加载和运行。
@@ -128,9 +128,9 @@ graph 页签下面是画布。节点第一次出现时，工程里有坐标就�
 
 这里固定有两个页签：**Properties**、**Description**。
 
-**Description** 跟随当前选中节点，显示该节点种类的 caption、`typeId`、分类和说明；注册了文档 URL 时还有 **Open Documentation**，用系统浏览器打开并保留 `#anchor`。没有选中节点、或选中的是连线时显示 `Select a node to see its description.`；种类已从注册表移除时显示 `Unknown node kind`。选中变化只更新内容，不自动切走 Properties；节点右键菜单不再提供 **Show Description**。
+**Description** 跟随当前选中节点，显示该节点种类的 caption、`typeId`、分类和说明；注册了文档 URL 时还有 **Open Documentation**，用系统浏览器打开并保留 `#anchor`。说明文字是只读的，用户覆盖只在 My Catalog 的 **Edit Description** 里改。说明下面有 **Note** 小标题：默认只读显示备注，点 **Edit** 才出现输入框；**Save** 写回备注并保存当前工程，**Cancel** 或切换节点丢弃未保存编辑。备注属于工程数据，随工程保存，复制/粘贴节点时一起复制，画布和 Explorer 不显示。没有选中节点、或选中的是连线时显示 `Select a node to see its description.`；种类已从注册表移除时显示 `Unknown node kind`。选中变化只更新内容，不自动切走 Properties；节点右键菜单不再提供 **Show Description**。
 
-页签栏右侧有**最大化/还原**按钮；关闭在 Properties 页签上，浮动时在标题栏上。最大化时隐藏所有其它停靠（主侧栏、编辑区、Output），只留活动栏、标题栏和状态栏，两个页签都保留；再点还原回到最大化前的布局。关闭等同于取消勾选 **View > Properties**，之后可从菜单重开。
+页签栏右侧有**最大化/还原**按钮；两个页签都可单独关闭，浮动时关闭在标题栏上。最大化时隐藏所有其它停靠（主侧栏、编辑区、Output），只留活动栏、标题栏和状态栏，两个页签都保留；再点还原回到最大化前的布局。关闭其中一个页签只收起这一页，另一个仍留在辅助侧栏；Properties 关闭后最大化/还原按钮跟到 Description 页签上。两个页签都关闭时辅助侧栏隐藏。**View > Properties**、**View > Description** 分别恢复对应页签。
 
 选中节点时，表有三列：**Name**、**Type**、**Value**。原生属性可以直接改。整数是 `int`，布尔是勾选框，字符串可以手输；数字直接输入，没有 `-` / `+` 步进按钮（与 Qt 版一致）。File / Directory 的路径框占满值列，**Browse...** 在下一行右对齐，打开系统选择框。按钮用 secondary 样式（2px 圆角、1px 半透明描边）；工程路径弹窗里 **OK** 是 primary，**Cancel** 是 secondary。图像和点云的值是导入文件的路径。
 

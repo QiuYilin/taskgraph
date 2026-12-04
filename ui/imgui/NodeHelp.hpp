@@ -1,6 +1,7 @@
 #pragma once
 
 #include "I18n.hpp"
+#include "NodeTypeDescriptions.hpp"
 
 #include <string>
 #include <string_view>
@@ -51,6 +52,12 @@ inline std::string_view NodeDescriptionText(const tg::NodeTypeInfo& kind) {
     return kind.text.description_en;
   }
   return kind.text.description_zh;
+}
+
+// 用户覆盖优先；没有覆盖时按当前语言回退到注册表内置说明。
+inline std::string_view NodeDescriptionText(
+    const tg::NodeTypeInfo& kind, const NodeTypeDescriptions& overrides) {
+  return overrides.Resolve(kind.type_id, NodeDescriptionText(kind));
 }
 
 }  // namespace tg::ui

@@ -50,6 +50,13 @@ class UndoTarget {
   virtual bool SetProperty(const std::string& node, int property_index,
                            const tg::PropertyValue& value) = 0;
 
+  /** \brief 写一个节点的用户备注；默认不支持，前端按需覆写。 */
+  virtual bool SetNodeRemark(const std::string& node, std::string remark) {
+    (void)node;
+    (void)remark;
+    return false;
+  }
+
   /** \brief 改一个节点的 identifier；撞名时返回 false。 */
   virtual bool RenameNode(const std::string& from, const std::string& to) = 0;
 
@@ -251,6 +258,28 @@ class SetPropertyCommand : public Command {
   int _property_index = 0;
   tg::PropertyValue _before;
   tg::PropertyValue _after;
+};
+
+/** \brief 改一个节点的用户备注。 */
+class SetNodeRemarkCommand : public Command {
+ public:
+  SetNodeRemarkCommand(std::string node, std::string before, std::string after)
+      : _node(std::move(node)),
+        _before(std::move(before)),
+        _after(std::move(after)) {}
+
+  bool Apply(UndoTarget& target) override {
+    return target.SetNodeRemark(_node, _after);
+  }
+  bool Revert(UndoTarget& target) override {
+    return target.SetNodeRemark(_node, _before);
+  }
+  const char* Label() const override { return "Edit Note"; }
+
+ private:
+  std::string _node;
+  std::string _before;
+  std::string _after;
 };
 
 /** \brief 改节点 identifier。 */
@@ -490,6 +519,7 @@ inline ClipboardNode CaptureNodeSnapshot(const tg::Node& node,
   ClipboardNode stored;
   stored.type_id = node.typeId();
   stored.name = node.getName();
+  stored.remark = node.remark();
   stored.x = pose.x;
   stored.y = pose.y;
   for (const auto& property : node.getProperties()) {

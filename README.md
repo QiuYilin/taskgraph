@@ -136,7 +136,7 @@ int main() {
 }
 ```
 
-0.3.0 adds `double` property values and `PropertyHints` (`editor`, `min`/`max`/`step`/`decimals`, enum `choices`, `is_project_path`); `registerNodeType<NodeT>(caption, category)` groups the palette and node menu by category; and `Node::refreshPortTypes()` lets a node change its port types from a property (incompatible edges are dropped). Project files are version 3 and still load v1/v2. The CMake install package works with `find_package(taskgraph COMPONENTS Core Ui)`: `taskgraph::Ui` exports the flat Ui/UiModel header roots, and CI builds a minimal consumer against the installed package.
+0.3.0 adds `double` property values and `PropertyHints` (`editor`, `min`/`max`/`step`/`decimals`, enum `choices`, `is_project_path`); `registerNodeType<NodeT>(caption, category)` groups the palette and node menu by category; and `Node::refreshPortTypes()` lets a node change its port types from a property (incompatible edges are dropped). Project files are version 4 and still load v1/v2/v3. The CMake install package works with `find_package(taskgraph COMPONENTS Core Ui)`: `taskgraph::Ui` exports the flat Ui/UiModel header roots, and CI builds a minimal consumer against the installed package.
 
 0.4.0 adds `tg::NodeTypeText` registration (localized category, English/Chinese description, documentation URL) and runtime **English / 中文** switching for the ImGui workbench. The node kind Quick Pick shows a hover description; the secondary sidebar adds a **Description** tab that follows the selected node and can open the registered documentation URL. The UI ships `NotoSansSC-Regular.otf` (OFL) under `ui/imgui/assets/fonts`; call `taskgraph_ui_copy_assets(target)` after adding the target (or after `find_package(taskgraph COMPONENTS Core Ui)` for installed packages) to copy `assets/` next to the executable. Downstream applications extend the same language switch with `tg::ui::RegisterTranslations({{"English", "中文"}})` and show their own strings through `tg::ui::Tr`. Language is stored in `session.json` as `ui_language` (`"en"` / `"zh"`). For the downstream API and examples, see [docs/node-description-i18n.md](docs/node-description-i18n.md).
 
@@ -148,7 +148,7 @@ Same `tg::Controller`: register kinds and open a project on **core**, then wrap 
 
 ### ImGui build
 
-The default backend: a docking workbench on Hello ImGui with an activity bar, Explorer/Search, a user-editable Node Catalog, an imgui-node-editor canvas, the Properties table, the Output panel, and the Dark / Light themes. Its dependencies are lightweight — Hello ImGui, imgui, imgui-node-editor, and GLFW/OpenGL — so it does not pull in a full widget toolkit like the Qt build. They are also permissively licensed (MIT/zlib/OFL), so there is no LGPL/GPL obligation or commercial Qt license to work around.
+The default backend: a docking workbench on Hello ImGui with an activity bar, Explorer/Search, a user-editable Node Catalog, per-kind and per-node notes, an imgui-node-editor canvas, the Properties table, the Output panel, and the Dark / Light themes. Its dependencies are lightweight — Hello ImGui, imgui, imgui-node-editor, and GLFW/OpenGL — so it does not pull in a full widget toolkit like the Qt build. They are also permissively licensed (MIT/zlib/OFL), so there is no LGPL/GPL obligation or commercial Qt license to work around.
 
 ```
 #include "taskgraph/taskgraph.hpp"
