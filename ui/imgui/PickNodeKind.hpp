@@ -50,76 +50,58 @@ inline void Ui::ShowPickNodeKindPopup(
         ImGuiInputTextFlags_CallbackResize, ResizePropertyText,
         &_focus.pick_filter());
     ImGui::Separator();
-    int visible_count = 0;
-    const auto& node_types = _controller.nodeTypes();
-    // 先按首次出现顺序收集规范类别，再逐组输出；同类别可交错注册。
-    std::vector<std::string> categories;
-    for (const tg::NodeTypeInfo& kind : node_types) {
-      if (std::find(categories.begin(), categories.end(), kind.category) ==
-          categories.end()) {
-        categories.push_back(kind.category);
-      }
-    }
-    // 过滤同时匹配英文 caption 和本地化分类名。
-    const auto matches = [this](const tg::NodeTypeInfo& kind) {
-      return LabelMatchesFilter(kind.caption, _focus.pick_filter()) ||
-             LabelMatchesFilter(std::string(tg::ui::NodeCategoryLabel(kind)),
-                                _focus.pick_filter());
-    };
-    for (const std::string& category : categories) {
-      int group_matches = 0;
-      for (const tg::NodeTypeInfo& kind : node_types) {
-        if (kind.category == category && matches(kind)) {
-          ++group_matches;
-        }
-      }
-      // 过滤后为空的组连标题都不画。
-      if (group_matches == 0) {
+    const std::vector<CatalogPickerRow> rows =
+        CollectPickerRows(_catalog, _controller.nodeTypes(),
+                          _focus.pick_filter());
+    for (const CatalogPickerRow& row : rows) {
+      // 文件夹标题只是分组；空文件夹也保留，和 My Catalog 的树一致。
+      if (row.header) {
+        const std::string folder_label = tg::ui::NodeCatalogFolderLabel(
+            row.folder_name, _controller.nodeTypes());
+        ImGui::TextDisabled("%s",
+                            tg::ui::Tr(folder_label).c_str());
         continue;
       }
-      // 空类别是默认组，不画标题。
-      if (!category.empty()) {
-        std::string group_label = category;
-        // 分类中文名来自注册表的 category_zh；没有则沿用英文规范键。
-        for (const tg::NodeTypeInfo& kind : node_types) {
-          if (kind.category == category) {
-            group_label = std::string(tg::ui::NodeCategoryLabel(kind));
-            break;
-          }
-        }
-        ImGui::TextDisabled("%s", tg::ui::Tr(group_label).c_str());
+      // 失效 type_id 只显示结构，不进入落点。
+      if (row.missing) {
+        ImGui::TextDisabled("%s (%s)", row.type_id.c_str(),
+                            tg::ui::Tr("Missing kind"));
+        continue;
       }
-      for (const tg::NodeTypeInfo& kind : node_types) {
-        if (kind.category != category) {
-          continue;
-        }
-        if (!matches(kind)) {
-          continue;
-        }
-        ++visible_count;
-        if (!ImGui::Selectable(kind.caption.c_str(), false,
-                               ImGuiSelectableFlags_SpanAllColumns)) {
-          // 过滤框持有 ActiveId，IsItemHovered 会把它当阻塞；
-          // 这里只判断鼠标是否在本行矩形内，弹窗本身已是最上层。
-          const ImVec2 row_min = ImGui::GetItemRectMin();
-          const ImVec2 row_max = ImGui::GetItemRectMax();
-          if (ImGui::IsMouseHoveringRect(row_min, row_max)) {
-            hovered = true;
-            hovered_caption = kind.caption;
-            hovered_description =
-                std::string(tg::ui::NodeDescriptionText(kind));
-            hovered_row_min = row_min;
-          }
-          continue;
-        }
-        if (ArmPickedNodeKind(graphs, _focus, kind.type_id, kind.caption)) {
-          _armed_placement_waits_for_release = true;
-        }
-        ImGui::CloseCurrentPopup();
+      const tg::NodeTypeInfo* kind = row.kind;
+      if (kind == nullptr) {
+        continue;
       }
+      if (!ImGui::Selectable(kind->caption.c_str(), false,
+                             ImGuiSelectableFlags_SpanAllColumns)) {
+        // 过滤框持有 ActiveId，IsItemHovered 会把它当阻塞；
+        // 这里只判断鼠标是否在本行矩形内，弹窗本身已是最上层。
+        const ImVec2 row_min = ImGui::GetItemRectMin();
+        const ImVec2 row_max = ImGui::GetItemRectMax();
+        if (ImGui::IsMouseHoveringRect(row_min, row_max)) {
+          hovered = true;
+          hovered_caption = kind->caption;
+          hovered_description =
+              std::string(tg::ui::NodeDescriptionText(*kind));
+          hovered_row_min = row_min;
+        }
+        continue;
+      }
+      // 目录条目只引用 type_id；选中的仍是注册表里的真实种类。
+      if (ArmPickedNodeKind(graphs, _focus, kind->type_id, kind->caption)) {
+        _armed_placement_waits_for_release = true;
+      }
+      ImGui::CloseCurrentPopup();
     }
-    if (visible_count == 0) {
-      ImGui::TextDisabled("%s", tg::ui::Tr(kPickNodeKindEmptyLabel));
+    if (rows.empty()) {
+      // 没有过滤时提示目录为空，并指向 Available 的添加入口。
+      if (_focus.pick_filter().empty()) {
+        ImGui::TextDisabled("%s", tg::ui::Tr("My Catalog is empty"));
+        ImGui::TextDisabled("%s",
+                            tg::ui::Tr("Add node kinds in Node Catalog"));
+      } else {
+        ImGui::TextDisabled("%s", tg::ui::Tr(kPickNodeKindEmptyLabel));
+      }
     }
     popup_pos = ImGui::GetWindowPos();
     popup_size = ImGui::GetWindowSize();

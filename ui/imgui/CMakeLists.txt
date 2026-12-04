@@ -22,6 +22,7 @@ set(HPP_HEADER_FILES
     WorkbenchDocking.hpp
     WorkbenchDockingModel.hpp
     PrimarySideBar.hpp
+    NodeCatalogSideBar.hpp
     PickNodeKind.hpp
     EditorArea.hpp
     FlowCanvas.hpp
@@ -57,6 +58,11 @@ target_link_libraries(${component} INTERFACE
     OpenGL::GL
     nlohmann_json::nlohmann_json
     )
+
+# 单头文件工作台在 MSVC 上对象节数可超过默认上限。
+if(MSVC)
+  target_compile_options(${component} INTERFACE /bigobj)
+endif()
 
 # Ui 资源（中文字体及其许可）安装到包内，供下游 taskgraph_ui_copy_assets 复制。
 install(DIRECTORY assets/

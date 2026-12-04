@@ -17,7 +17,7 @@ taskgraph 目前满足 ANF 和无环项图：一张图是一阶、单赋值、�
 | 路径 | 目标 | 内容 |
 | --- | --- | --- |
 | `core/` | `taskgraph::Core` | `Controller`、`Graph`、`Node`、节点数据、工程读写和日志；不依赖 UI。 |
-| `ui/model/` | `taskgraph::UiModel` | 只含头文件、与后端无关的状态（Facade）：会话、主题、主侧栏/编辑区/剪贴板逻辑、路径对话框。 |
+| `ui/model/` | `taskgraph::UiModel` | 只含头文件、与后端无关的状态（Facade）：会话、主题、主侧栏/编辑区/剪贴板逻辑、节点目录、路径对话框。 |
 | `ui/imgui/` | `taskgraph::Ui` | 基于 Hello ImGui 的 ImGui 工作台：停靠加 imgui-node-editor 画布。 |
 | `ui/qt/` | `taskgraph::Ui` | Qt 工作台：Qt 6 控件、QtNodes 画布、Qt-Advanced-Docking-System 外壳。 |
 | `examples/` | — | `simple-core`、`simple-ui`（ImGui）、`simple-qt`（Qt）。 |
@@ -148,7 +148,7 @@ int main() {
 
 ### ImGui 版
 
-默认后端：基于 Hello ImGui 的停靠工作台，带活动栏、Explorer/Search、imgui-node-editor 画布、属性表、Output 面板和 Dark / Light 主题。依赖很轻量：Hello ImGui、imgui、imgui-node-editor 和 GLFW/OpenGL，不像 Qt 版那样要拉一整套 qtbase。它们也都是 MIT/zlib/OFL 这类宽松许可证，没有 Qt 的 LGPL/GPL 义务或商业授权。
+默认后端：基于 Hello ImGui 的停靠工作台，带活动栏、Explorer/Search、可编辑的 Node Catalog、imgui-node-editor 画布、属性表、Output 面板和 Dark / Light 主题。依赖很轻量：Hello ImGui、imgui、imgui-node-editor 和 GLFW/OpenGL，不像 Qt 版那样要拉一整套 qtbase。它们也都是 MIT/zlib/OFL 这类宽松许可证，没有 Qt 的 LGPL/GPL 义务或商业授权。
 
 ```
 #include "taskgraph/taskgraph.hpp"

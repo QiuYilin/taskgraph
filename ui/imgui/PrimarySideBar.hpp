@@ -19,15 +19,21 @@ inline void Ui::ShowPrimarySideBar(
     PushSideBarStyle();
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     if (ImGui::Begin(project_window.c_str())) {
-      explorer_focused =
-          ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+      const bool search_view =
+          _focus.primary_side_bar() == PrimarySideBarView::Search;
+      const bool catalog_view =
+          _focus.primary_side_bar() == PrimarySideBarView::NodeCatalog;
+      explorer_focused = !search_view && !catalog_view &&
+                         ImGui::IsWindowFocused(
+                             ImGuiFocusedFlags_RootAndChildWindows);
       PushExplorerTreeStyle();
       const std::string explorer_title = tg::ui::Tr("EXPLORER");
       const std::string search_title = tg::ui::Tr(kSearchSideBarTitle);
-      const bool search_view =
-          _focus.primary_side_bar() == PrimarySideBarView::Search;
+      const std::string catalog_title = tg::ui::Tr(kNodeCatalogSideBarTitle);
       const char* const side_bar_title =
-          search_view ? search_title.c_str() : explorer_title.c_str();
+          search_view ? search_title.c_str()
+                      : (catalog_view ? catalog_title.c_str()
+                                      : explorer_title.c_str());
       const std::string new_node_label = tg::ui::Tr("+ Node");
       const std::string new_graph_label = tg::ui::Tr("+ Graph");
       const std::string paste_graph_label = tg::ui::Tr("+ Paste");
@@ -52,8 +58,9 @@ inline void Ui::ShowPrimarySideBar(
           ImVec2(header_min.x + kSurfaceTextMarginEpx * ui_scale,
                  header_min.y + (header_height - title_size.y) * kHalfSpan),
           palette.title_text, side_bar_title);
-      // Explorer 标题行右侧动作槽；Search 视图不画。默认空。
-      if (!search_view && !_parts.explorer_title_actions.empty()) {
+      // Explorer 标题行右侧动作槽；Search / Catalog 视图不画。默认空。
+      if (!search_view && !catalog_view &&
+          !_parts.explorer_title_actions.empty()) {
         const float action_size = kViewActionSizeEpx * ui_scale;
         const float action_gap = 2.0f * ui_scale;
         const float actions_width =
@@ -79,6 +86,13 @@ inline void Ui::ShowPrimarySideBar(
       ImGui::SetCursorScreenPos(ImVec2(header_min.x, header_max.y));
       if (search_view) {
         ShowSearchSideBar(graphs);
+      } else if (catalog_view) {
+        ShowNodeCatalogSideBar();
+        // 画布 Space / 右键 New Node 在目录视图下也使用同一个 Quick Pick。
+        if (_focus.TakeOpenPickPopup()) {
+          ImGui::OpenPopup(kPickNodeKindPopupId);
+        }
+        ShowPickNodeKindPopup(graphs);
       } else {
       // 有工程时在工程名树根行显示新建动作，悬停该行时才显示。
       if (has_project) {
@@ -417,7 +431,26 @@ inline void Ui::ShowPrimarySideBar(
       if (has_project) {
         const float content_max_y = ImGui::GetCurrentWindow()->DC.CursorMaxPos.y;
         ImGui::SetCursorScreenPos(ImVec2(header_min.x, row_y));
-        if (ExplorerCursorNeedsTrailingItem(row_y, content_max_y)) {
+        const ImVec2 blank_avail = ImGui::GetContentRegionAvail();
+        // 树下方还有空白时铺一个不可见项，承接空白处的右键菜单。
+        if (blank_avail.x > 0.0f && blank_avail.y > 0.0f) {
+          ImGui::InvisibleButton("##ExplorerBlank", blank_avail);
+          // Begin / End：主侧栏空白处右键菜单，与工程根行一致。Paste、New Graph。
+          if (ImGui::BeginPopupContextItem("ExplorerBlankContext")) {
+            // Paste 把图剪贴板贴成新图，剪贴板空时禁用。
+            if (ImGui::MenuItem(tg::ui::Tr("Paste"), nullptr, false,
+                                !_graph_clipboard.empty())) {
+              selected_node.reset();
+              PasteGraphFromUi();
+            }
+            // New Graph 新建一张空图，建完立刻命名，不自动打开页签。
+            if (ImGui::MenuItem(tg::ui::Tr("New Graph"))) {
+              selected_node.reset();
+              NewGraphUndoable();
+            }
+            ImGui::EndPopup();
+          }
+        } else if (ExplorerCursorNeedsTrailingItem(row_y, content_max_y)) {
           ImGui::Dummy(ImVec2(0.0f, 0.0f));
         }
       }
