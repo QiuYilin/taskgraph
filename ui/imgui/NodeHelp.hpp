@@ -2,7 +2,9 @@
 
 #include "I18n.hpp"
 
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "taskgraph/Controller.hpp"
 
@@ -24,6 +26,17 @@ inline std::string_view NodeCategoryLabel(const tg::NodeTypeInfo& kind) {
     return kind.text.category_zh;
   }
   return kind.category;
+}
+
+// 默认目录的文件夹名就是注册表 category；显示时沿用原来的分类本地化。
+inline std::string NodeCatalogFolderLabel(
+    std::string_view folder_name, const std::vector<tg::NodeTypeInfo>& types) {
+  for (const tg::NodeTypeInfo& kind : types) {
+    if (kind.category == folder_name) {
+      return std::string(NodeCategoryLabel(kind));
+    }
+  }
+  return std::string(folder_name);
 }
 
 // Chinese 优先中文说明，空则英文；English 反过来。都空时返回空。

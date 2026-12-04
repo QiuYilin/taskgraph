@@ -16,7 +16,7 @@ class NodeData;
 }
 
 // 活动栏 / 标题动作的图标种类；具体怎么画由各前端决定。
-enum class ActivityIcon { None, Explorer, Search };
+enum class ActivityIcon { None, Explorer, Search, Catalog };
 
 // 一条可执行命令；命令面板、菜单、动作按钮都引用同一个 id。
 struct Command {
@@ -184,10 +184,14 @@ inline float SearchActivityIconExtent(float size) {
 }
 inline constexpr const char* kExplorerActivityId = "explorer";
 inline constexpr const char* kSearchActivityId = "search";
+inline constexpr const char* kNodeCatalogActivityId = "nodeCatalog";
 inline constexpr const char* kExplorerActivityTooltip = "Explorer";
 inline constexpr const char* kSearchActivityTooltip = "Search";
+inline constexpr const char* kNodeCatalogActivityTooltip = "Node Catalog";
 inline constexpr const char* kShowExplorerCommand = "workbench.showExplorer";
 inline constexpr const char* kShowSearchCommand = "workbench.showSearch";
+inline constexpr const char* kShowNodeCatalogCommand =
+    "workbench.showNodeCatalog";
 // 前端用 ### 后面的一段做窗口 ID。活动栏不进停靠，这段只保证窗口身份稳定。
 inline constexpr const char* kWindowIdSeparator = "###";
 inline constexpr const char* kActivityBarDockId = "ActivityBar";
@@ -343,6 +347,16 @@ inline void InstallDefaultActivityBar(WorkbenchParts& parts) {
   search.icon = ActivityIcon::Search;
   parts.activity_bar_items.push_back(std::move(explorer));
   parts.activity_bar_items.push_back(std::move(search));
+}
+
+// ImGui 工作台在共享默认项之后追加 Node Catalog；Qt 暂不接入该视图。
+inline void AppendNodeCatalogActivityItem(WorkbenchParts& parts) {
+  ActivityBarItem catalog;
+  catalog.id = kNodeCatalogActivityId;
+  catalog.tooltip = kNodeCatalogActivityTooltip;
+  catalog.command = kShowNodeCatalogCommand;
+  catalog.icon = ActivityIcon::Catalog;
+  parts.activity_bar_items.push_back(std::move(catalog));
 }
 
 // 标题栏之下的三块工作台区域。活动栏在左，状态栏通栏贴底，停靠区在中间。

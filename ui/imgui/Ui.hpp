@@ -26,6 +26,7 @@
 #include "WorkbenchEdits.hpp"
 #include "WorkbenchFocus.hpp"
 #include "WorkbenchParts.hpp"
+#include "NodeCatalog.hpp"
 #include "ActivityIcons.hpp"
 #include "imgui_internal.h"
 #include <imgui-node-editor/imgui_node_editor.h>
@@ -52,6 +53,7 @@ constexpr const char* kKeyboardShortcutsTabLabel = "Keyboard Shortcuts";
 constexpr const char* kShortcutFilterHint = "Type to search in keybindings";
 constexpr const char* kShortcutEmptyLabel = "No matching keybindings";
 constexpr const char* kSearchSideBarTitle = "SEARCH";
+constexpr const char* kNodeCatalogSideBarTitle = "NODE CATALOG";
 constexpr const char* kSearchFilterHint = "Search";
 constexpr const char* kSearchEmptyLabel = "No matching results";
 constexpr const char* kSearchHitSeparator = " / ";
@@ -361,6 +363,8 @@ class Ui : public UiBase<Ui> {
 
  public:
   explicit Ui(tg::Controller& controller) : _controller(controller) {
+    // 构造时只生成内存默认目录；真正读盘/落盘在 StartUp，测试不写用户目录。
+    _catalog = NodeCatalog::MakeDefault(_controller.nodeTypes());
     RegisterCoreCommands();
     RegisterDefaultPanels();
     RegisterDefaultActivityBar();
@@ -743,6 +747,12 @@ class Ui : public UiBase<Ui> {
                   _focus.ShowPrimarySideBar(PrimarySideBarView::Search);
                   SetPrimarySideBarVisible(true);
                 }});
+    AddCommand({kShowNodeCatalogCommand, kNodeCatalogActivityTooltip, "View", "",
+                {}, {},
+                [this] {
+                  _focus.ShowPrimarySideBar(PrimarySideBarView::NodeCatalog);
+                  SetPrimarySideBarVisible(true);
+                }});
     AddCommand({"view.toggleActivityBar", "Activity Bar", "View", "", {},
                 [this] { return _parts.activity_bar_visible; },
                 [this] {
@@ -781,6 +791,7 @@ class Ui : public UiBase<Ui> {
   // 活动栏默认可见。is_active 每帧读主侧栏视图。
   void RegisterDefaultActivityBar() {
     InstallDefaultActivityBar(_parts);
+    AppendNodeCatalogActivityItem(_parts);
     for (ActivityBarItem& item : _parts.activity_bar_items) {
       if (item.id == kExplorerActivityId) {
         item.is_active = [this] {
@@ -789,6 +800,10 @@ class Ui : public UiBase<Ui> {
       } else if (item.id == kSearchActivityId) {
         item.is_active = [this] {
           return _focus.primary_side_bar() == PrimarySideBarView::Search;
+        };
+      } else if (item.id == kNodeCatalogActivityId) {
+        item.is_active = [this] {
+          return _focus.primary_side_bar() == PrimarySideBarView::NodeCatalog;
         };
       }
     }
@@ -812,6 +827,7 @@ class Ui : public UiBase<Ui> {
     tg::initLog();
     _session = UiSession::load();
     _session_loaded = true;
+    _catalog = NodeCatalog::LoadOrCreateDefault(_controller.nodeTypes());
     tg::ui::SetLanguage(
         tg::ui::LanguageFromId(_session.ui_language)
             .value_or(tg::ui::Language::English));
@@ -2107,6 +2123,8 @@ class Ui : public UiBase<Ui> {
   void ShowPrimarySideBar(
       const std::vector<std::shared_ptr<tg::Graph>>& graphs,
       std::shared_ptr<tg::Node>& selected_node, bool& explorer_focused);
+  void ShowNodeCatalogSideBar();
+  void PersistNodeCatalog();
   void ShowEditorArea();
   void ShowSecondarySideBar(
       const std::vector<std::shared_ptr<tg::Graph>>& graphs,
@@ -2920,6 +2938,37 @@ class Ui : public UiBase<Ui> {
   std::string _shortcut_filter;
   // Search 视图的输入。不进工程文件。
   std::string _search_filter;
+  // 用户节点目录；只影响新建节点候选，不写工程文件。
+  NodeCatalog _catalog;
+  std::string _catalog_filter;
+  NodeCatalogPath _catalog_selected_folder;
+  std::unordered_set<std::string> _catalog_collapsed;
+  struct CatalogDragState {
+    bool active = false;
+    bool from_available = false;
+    std::string type_id;
+    NodeCatalogPath path;
+  };
+  CatalogDragState _catalog_drag;
+  struct CatalogPendingMove {
+    bool active = false;
+    bool from_available = false;
+    std::string type_id;
+    NodeCatalogPath source;
+    NodeCatalogPath parent;
+    std::size_t insert_index = 0;
+  };
+  CatalogPendingMove _catalog_pending_move;
+  std::optional<NodeCatalogPath> _catalog_pending_remove;
+  struct CatalogPendingFolder {
+    bool active = false;
+    NodeCatalogPath parent;
+  };
+  CatalogPendingFolder _catalog_pending_folder;
+  NodeCatalogPath _catalog_rename_path;
+  std::string _catalog_rename_buffer;
+  bool _catalog_rename_focus = false;
+  bool _catalog_rename_active = false;
   UiSession _session;
   bool _session_loaded = false;
   WorkbenchParts _parts;
@@ -2977,6 +3026,7 @@ class Ui : public UiBase<Ui> {
 #include "WorkbenchDocking.hpp"
 #include "PickNodeKind.hpp"
 #include "PrimarySideBar.hpp"
+#include "NodeCatalogSideBar.hpp"
 #include "EditorArea.hpp"
 #include "FlowCanvas.hpp"
 #include "CanvasRename.hpp"

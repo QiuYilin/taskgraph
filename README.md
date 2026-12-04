@@ -17,7 +17,7 @@ Taskgraph currently satisfies ANF and acyclic term graphs: a graph is a first-or
 | Path | Target | Contents |
 | --- | --- | --- |
 | `core/` | `taskgraph::Core` | `Controller`, `Graph`, `Node`, node data, project I/O and logging; no UI dependencies. |
-| `ui/model/` | `taskgraph::UiModel` | Header-only, backend-neutral state shared by both workbenches: session, themes, explorer/edits/clipboard logic, path dialog. |
+| `ui/model/` | `taskgraph::UiModel` | Header-only, backend-neutral state shared by both workbenches: session, themes, explorer/edits/clipboard logic, node catalog, path dialog. |
 | `ui/imgui/` | `taskgraph::Ui` | ImGui workbench on Hello ImGui: docking plus an imgui-node-editor canvas. |
 | `ui/qt/` | `taskgraph::Ui` | Qt workbench: Qt 6 widgets, a QtNodes canvas, and a Qt-Advanced-Docking-System shell. |
 | `examples/` | — | `simple-core`, `simple-ui` (ImGui), `simple-qt` (Qt). |
@@ -148,7 +148,7 @@ Same `tg::Controller`: register kinds and open a project on **core**, then wrap 
 
 ### ImGui build
 
-The default backend: a docking workbench on Hello ImGui with an activity bar, Explorer/Search, an imgui-node-editor canvas, the Properties table, the Output panel, and the Dark / Light themes. Its dependencies are lightweight — Hello ImGui, imgui, imgui-node-editor, and GLFW/OpenGL — so it does not pull in a full widget toolkit like the Qt build. They are also permissively licensed (MIT/zlib/OFL), so there is no LGPL/GPL obligation or commercial Qt license to work around.
+The default backend: a docking workbench on Hello ImGui with an activity bar, Explorer/Search, a user-editable Node Catalog, an imgui-node-editor canvas, the Properties table, the Output panel, and the Dark / Light themes. Its dependencies are lightweight — Hello ImGui, imgui, imgui-node-editor, and GLFW/OpenGL — so it does not pull in a full widget toolkit like the Qt build. They are also permissively licensed (MIT/zlib/OFL), so there is no LGPL/GPL obligation or commercial Qt license to work around.
 
 ```
 #include "taskgraph/taskgraph.hpp"

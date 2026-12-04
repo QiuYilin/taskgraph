@@ -10,6 +10,7 @@
 # workbench_clipboard_test：工作台剪切、复制、粘贴、原位复制和空格种类列表。
 # i18n_test：中英文切换、后注册覆盖与窗口稳定 ID。
 # node_description_test：Quick Pick 悬停说明窗与右键说明窗可缩放。
+# node_catalog_test：节点目录默认生成、读写、失效 type_id、操作与筛选。
 
 find_package(GTest CONFIG REQUIRED)
 include(GoogleTest)
@@ -71,3 +72,7 @@ taskgraph_add_ui_gtest(i18n_test)
 add_executable(node_description_test node_description_test.cpp)
 target_link_libraries(node_description_test PRIVATE taskgraph::Core taskgraph::Ui)
 taskgraph_add_ui_gtest(node_description_test)
+
+add_executable(node_catalog_test node_catalog_test.cpp)
+target_link_libraries(node_catalog_test PRIVATE taskgraph::Core taskgraph::UiModel)
+taskgraph_add_ui_gtest(node_catalog_test)

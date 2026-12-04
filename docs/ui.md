@@ -4,7 +4,7 @@
 
 工程是目录：`project.json`、`graphs/`、`assets/`。工程内路径存相对路径；业务会话在用户配置目录的 `taskgraph/session.json`。ImGui 版的窗口几何、停靠布局和主题由 Hello ImGui 写在当前工作目录的 `imgui.ini`。`simple-ui` 与 `simple-qt` 都把源码里的 `demo-project` 复制到可执行文件旁再打开，改图不会弄脏仓库。
 
-一个工程可以有多张 graph。节点属于创建它的那张 graph。种类要先 `registerNodeType`，编辑区里的新建、打开工程和粘贴都走这份登记；界面名默认去掉 type id 末尾的 `Node`，显式 caption 原样使用。注册时还可传 `tg::NodeTypeText`（分类中文名、英文/中文说明、文档 URL），供 Quick Pick 悬停说明与辅助侧栏的 **Description** 页签使用；字段与注册写法见 [`node-description-i18n.md`](node-description-i18n.md)。怎么建工程、怎么 `run`，见仓库根目录的 README。
+一个工程可以有多张 graph。节点属于创建它的那张 graph。种类要先 `registerNodeType`，编辑区里的新建、打开工程和粘贴都走这份登记；界面名默认去掉 type id 末尾的 `Node`，显式 caption 原样使用。注册时还可传 `tg::NodeTypeText`（分类中文名、英文/中文说明、文档 URL），供 Quick Pick 悬停说明与辅助侧栏的 **Description** 页签使用；字段与注册写法见 [`node-description-i18n.md`](node-description-i18n.md)。怎么建工程、怎么 `run`，见仓库根目录的 README。ImGui 工作台另有一份用户目录 `%APPDATA%/taskgraph/node_catalog.json`（其它平台在对应的用户配置目录），只决定新建节点时的候选，不写进工程文件；工程里已有节点仍按注册表加载和运行。
 
 # ImGui 版
 
@@ -36,7 +36,7 @@
 
 - **File**：New Project...、Open Project...、Open Recent、Save、Save As...。**Preferences > Theme** 在 Dark 与 Light 之间切换，立刻生效，由 Hello ImGui 记住，重启后恢复。**Preferences > Language** 在 **English** 与 **中文** 之间切换，立即重画界面并写入会话；下游翻译接入见 [`node-description-i18n.md`](node-description-i18n.md)。**Preferences > Keyboard Shortcuts** 在编辑区打开快捷键页签。
 - **Edit**：Undo、Redo、Cut、Copy、Paste、Delete。Undo/Redo 走全局栈（图操作与各页签节点操作统一排序），其余命令作用于当前选中的节点。
-- **View**：Appearance、Explorer、Search、Properties、Output、Monitor、Primary Side Bar、Status Bar、Reset Layout、Show Type Names。**Reset Layout** 恢复默认比例、清除最大化并重新停靠，不改各区域可见性。**Monitor** 在还没有 Monitor 窗口时，用第一个注册 kind 新建一个独立窗口；已经有窗口时不变。另外注册的独立视图窗口也列在这里：每个是可停靠的 ImGui 原生窗口，用标题栏上的关闭按钮关掉，没有铺满工作区的按钮。第一次出现在工作区中央。
+- **View**：Appearance、Explorer、Search、Node Catalog、Properties、Output、Monitor、Primary Side Bar、Status Bar、Reset Layout、Show Type Names。**Reset Layout** 恢复默认比例、清除最大化并重新停靠，不改各区域可见性。**Monitor** 在还没有 Monitor 窗口时，用第一个注册 kind 新建一个独立窗口；已经有窗口时不变。另外注册的独立视图窗口也列在这里：每个是可停靠的 ImGui 原生窗口，用标题栏上的关闭按钮关掉，没有铺满工作区的按钮。第一次出现在工作区中央。
 - **Run**：**Run Graph** 启动当前 graph 后立刻返回，不堵住这一帧。没有 graph，或当前 graph 已在跑时，这项不可用。其它 graph 可以同时跑。节点任务一返回，下一帧 Monitor 就能显示该节点的新输出。
 - **Help**：**Welcome** 打开 Welcome 页签。
 
@@ -50,23 +50,23 @@
 
 ## 活动栏
 
-贴在标题栏下面、状态栏上面，宽 48×界面缩放。图标 24×界面缩放，放在格子正中。从上到下是 **Explorer** 和 **Search**。悬停显示这两项的名字。
+贴在标题栏下面、状态栏上面，宽 48×界面缩放。图标 24×界面缩放，放在格子正中。从上到下是 **Explorer**、**Search** 和 **Node Catalog**。悬停显示这三项的名字。
 
-点图标切换主侧栏里的视图。当前项左侧有一条竖线。再点当前图标收起主侧栏；收起时点当前图标恢复同一视图，点另一个图标切过去并展开。活动栏不随主侧栏收起，View 菜单的 Explorer/Search 只负责显示。
+点图标切换主侧栏里的视图。当前项左侧有一条竖线。再点当前图标收起主侧栏；收起时点当前图标恢复同一视图，点另一个图标切过去并展开。活动栏只放入口；Node Catalog 与 Explorer/Search 一样是主侧栏里的视图。活动栏不随主侧栏收起，View 菜单的 Explorer/Search/Node Catalog 只负责显示。Qt 版暂未接入 Node Catalog。
 
 ## 主侧栏
 
-窗口标题随视图变化：**EXPLORER** 或 **SEARCH**（中文界面为 **资源管理器** / **搜索**）。
+窗口标题随视图变化：**EXPLORER**、**SEARCH** 或 **NODE CATALOG**（中文界面为 **资源管理器** / **搜索** / **节点目录**）。
 
 ### Explorer
 
 有工程时，树根是工程名。鼠标悬停在这一行时，右侧出现 **+ Node**、**+ Graph** 和 **+ Paste**。这些按钮不在窗口标题上。
 
-**+ Node** 打开种类列表，只进入落点，不创建节点。没有 graph 时这个按钮不可用。列表行显示节点 caption（英文原样），悬停某一行时右侧紧贴出现该种类的完整说明浮窗；说明随语言切换，离开列表行或关闭列表即隐藏。**+ Graph** 新建一张空 graph，并立刻就地命名；不打开编辑区页签。**+ Paste** 把图剪贴板里的整图贴成新图（剪贴板空时不可用）。
+**+ Node** 打开 **My Catalog** 里的种类列表，只进入落点，不创建节点。没有 graph 时这个按钮不可用。列表行显示节点 caption（英文原样），悬停某一行时右侧紧贴出现该种类的完整说明浮窗；说明随语言切换，离开列表行或关闭列表即隐藏。**+ Graph** 新建一张空 graph，并立刻就地命名；不打开编辑区页签。**+ Paste** 把图剪贴板里的整图贴成新图（剪贴板空时不可用）。
 
 每张 graph 占一行，下面只列出用这张 graph 创建的节点。还没有节点时，这一行仍然留着，下面是空的。点图名左边的箭头只展开或收起。点图名会清掉节点选中，并在编辑区打开这张图的页签。
 
-图的右键菜单：**New Node**、**Cut**、**Copy**、**Paste**、**Run**、**Rename**、**Delete**。节点：**Cut**、**Copy**、**Rename**、**Delete**。节点说明在辅助侧栏的 **Description** 页签里跟随选中节点显示。**New Node** 的落点规则和 **+ Node** 相同；图级的 **Cut**/**Copy**/**Paste** 走整图剪贴板（复制粘贴命名 `<源名>_copy`，剪切粘贴复用原名），**Paste** 贴的是图，节点 **Paste** 只在画布空白处；**Run** 跑这张图。
+图的右键菜单：**New Node**、**Cut**、**Copy**、**Paste**、**Run**、**Rename**、**Delete**。节点：**Cut**、**Copy**、**Rename**、**Delete**。节点说明在辅助侧栏的 **Description** 页签里跟随选中节点显示。**New Node** 的落点规则和 **+ Node** 相同，也读 **My Catalog**；图级的 **Cut**/**Copy**/**Paste** 走整图剪贴板（复制粘贴命名 `<源名>_copy`，剪切粘贴复用原名），**Paste** 贴的是图，节点 **Paste** 只在画布空白处；**Run** 跑这张图。
 
 主侧栏有焦点、并且不在改文字时：**F2** 有选中节点就改该节点名，否则改当前图名；**Delete** 或 **Backspace** 有选中节点就删节点，否则删当前图；**Ctrl+C** / **Ctrl+X** 对选中项复制/剪切（选中节点则节点，选中图则整图），**Ctrl+V** 贴一张图。同一张图里节点 identifier 必须唯一，重名会被拒绝，不会自动加后缀。
 
@@ -75,6 +75,21 @@
 ### Search
 
 替换 Explorer 那棵树。上面是过滤框，下面列出图名，以及 `图名 / 节点 identifier`。只匹配能看见的图名和节点 identifier，不匹配 kind。没有命中时显示 **No matching results**。点一条结果会打开对应的 graph 页签；点到节点时同时选中它。
+
+### Node Catalog
+
+用户目录分上下两块：上面 **Available** 是只读的全量注册表来源，带过滤框；下面 **My Catalog** 是可编辑的目录树。两段之间用向下箭头和 `Drag into My Catalog` 提示拖拽入口。文件在用户配置目录的 `taskgraph/node_catalog.json`（Windows 是 `%APPDATA%/taskgraph/node_catalog.json`），只有 `schema_version`、文件夹和 `type_id` 条目，不存 caption、说明或工程数据。
+
+第一次启动、文件不存在时，按 `controller.nodeTypes()` 生成默认目录：非空 category 变成一个文件夹，空 category 的条目放在根，顺序与注册顺序一致。之后只按文件内容加载，不再拿注册表自动补齐；新增注册的种类只出现在 **Available**，需要手动拖进去。
+
+- **Available**：按 category 分组列出全部已登记种类，只读，不提供改名或删除；过滤匹配 caption 和分类名。
+- 添加节点：把 Available 行拖到 My Catalog 的文件夹或根；或右键 Available 行选 **Add to My Catalog**，加到当前选中的文件夹（没有选中就加到根）。没有双击添加。
+- **My Catalog**：文件夹只从根行或文件夹行右键菜单新建，不在视图上方放单独按钮；文件夹可就地重命名、删除；节点条目可移除；文件夹和条目都可拖动排序，拖到文件夹行下半部分放进文件夹，拖到上半部分插到它前面。
+- 失效 `type_id`：文件里保留，重新注册后恢复；**My Catalog** 和 **PickNodeKind** 都显示 `type_id (Missing kind)`，选择窗口里置灰、不可选，可手动移除。
+- 空文件夹：**My Catalog** 和 **PickNodeKind** 都显示文件夹标题；选择窗口里只是分组标题，不能选。
+- 每次修改立即写回目录文件。删除目录项只影响新建候选，不删除工程里的节点，也不影响已有节点的加载和运行。
+
+Explorer 的 **+ Node**、图右键 **New Node**、画布 **New Node** 和编辑区 Space 都打开同一份 **My Catalog**；全量来源只在 Node Catalog 视图里看。
 
 ## 编辑区
 
@@ -103,7 +118,7 @@ graph 页签下面是画布。节点第一次出现时，工程里有坐标就�
 
 - 输入引脚：**Convert to Property**。
 - 节点：**Cut**、**Copy**、**Rename**、**Delete**。**Rename** 弹输入框改名，确认后进撤销栈。节点说明在辅助侧栏的 **Description** 页签里跟随选中节点显示。
-- 空白处：**New Node**、**Paste**。剪贴板为空时 **Paste** 不可用。
+- 空白处：**New Node**（读 **My Catalog**）、**Paste**。剪贴板为空时 **Paste** 不可用。
 
 **Ctrl+C** 复制选中节点，以及这些节点之间的连线。只选中连线时不复制。**Ctrl+X** 剪切这些节点。**Ctrl+V** 贴到指针处。剪贴板只留在当前进程里，换工程或重置工程时清掉。macOS 上这些 Ctrl 组合键是 Command。
 
@@ -280,7 +295,7 @@ ui.AddMonitorView(std::move(view));
 
 标题栏是系统窗口标题 `工程名 - taskgraph`。中间是编辑区页签；主侧栏停左边，Properties 停右边，Output 停在编辑区下面。停靠可拖动、浮出、关闭；启动布局是主侧栏占 2/12、Output 占编辑区列高度的 1/4。Properties 与 Output 的标题栏各有一个最大化/还原动作，关闭按钮由 ADS 提供；最大化时隐藏其它停靠，只留活动栏、标题栏和状态栏，还原回到最大化前的布局。
 
-工作区最左边是活动栏（不随主侧栏收起或拖动）：从上到下 **Explorer**、**Search**；再点当前图标收起主侧栏，收起时点当前图标恢复同一视图，点另一个图标切到该视图并展开。Explorer 显示图和节点的树；Search 按图名和节点 identifier 过滤，点结果打开对应图（命中节点时同时选中它）。**View > Activity Bar** 隐藏/显示活动栏。
+工作区最左边是活动栏（不随主侧栏收起或拖动）：从上到下 **Explorer**、**Search**；再点当前图标收起主侧栏，收起时点当前图标恢复同一视图，点另一个图标切到该视图并展开。Explorer 显示图和节点的树；Search 按图名和节点 identifier 过滤，点结果打开对应图（命中节点时同时选中它）。**View > Activity Bar** 隐藏/显示活动栏。Node Catalog 暂未接入 Qt，Qt 的新建节点仍使用注册表全量种类。
 
 ## 菜单
 

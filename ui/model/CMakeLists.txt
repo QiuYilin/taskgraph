@@ -4,6 +4,7 @@ set(HPP_HEADER_FILES
     Theme.hpp
     WorkbenchParts.hpp
     WorkbenchFocus.hpp
+    NodeCatalog.hpp
     WorkbenchEdits.hpp
     WorkbenchClipboard.hpp
     Undo.hpp

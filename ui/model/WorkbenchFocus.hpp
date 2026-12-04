@@ -8,7 +8,7 @@
 #include "taskgraph/taskgraph.hpp"
 
 /** \brief 主侧栏当前视图。活动栏和主侧栏每帧 pull 这一份。 */
-enum class PrimarySideBarView { Explorer, Search };
+enum class PrimarySideBarView { Explorer, Search, NodeCatalog };
 
 /** \brief 编辑区页签：Welcome、快捷键列表，或已打开的 graph。 */
 struct EditorTab {
