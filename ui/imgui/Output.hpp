@@ -29,8 +29,9 @@ inline void Ui::ShowPanelView(const std::string& panel_id) {
   ShowDockTab(window_name.c_str());
   PushPanelStyle();
   bool panel_open = true;
-  const bool content_visible =
-      ImGui::Begin(window_name.c_str(), &panel_open);
+  // Begin / End：面板视图；只有 Output 有面板级关闭按钮，其他面板暂不支持单独关闭。
+  const bool content_visible = ImGui::Begin(
+      window_name.c_str(), is_output ? &panel_open : nullptr);
   if (is_output && !panel_open) {
     SetPanelVisible(false);
   }

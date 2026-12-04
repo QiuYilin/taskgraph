@@ -327,6 +327,9 @@ struct WorkbenchParts {
   // View 菜单控制的各区域可见性，默认全开。
   bool primary_sidebar_visible = true;
   bool secondary_sidebar_visible = true;
+  // 辅助侧栏里的两个页签各自开关；两个都关闭时侧栏整体隐藏。
+  bool properties_visible = true;
+  bool description_visible = true;
   bool panel_visible = true;
   bool status_bar_visible = true;
 };

@@ -40,6 +40,7 @@ constexpr char kPathValue[] = "assets/a.png";
 constexpr char kMissingKindId[] = "MissingKind";
 constexpr char kUnknownShortcutCommand[] = "Not A Shortcut";
 constexpr char kUnknownWhen[] = "sometime";
+constexpr char kNodeRemark[] = "keep this note";
 
 ShortcutContext ContextForWhen(const char* when, bool matching) {
   ShortcutContext context;
@@ -253,6 +254,7 @@ TEST(WorkbenchClipboard, CopyKeepsInternalEdgeAndDropsExternal) {
       AddKind(controller, graph, "Gamma", kOutsideX, kOutsideY, poses);
   ASSERT_TRUE(graph.connect(left->outputPort(kPortIndex), right->inputPort(kPortIndex)));
   ASSERT_TRUE(graph.connect(left->outputPort(kPortIndex), outside->inputPort(kPortIndex)));
+  left->setRemark(kNodeRemark);
 
   NodeClipboard clipboard;
   const NodeClipboardResult copied = ApplyNodeClipboard(
@@ -262,6 +264,7 @@ TEST(WorkbenchClipboard, CopyKeepsInternalEdgeAndDropsExternal) {
 
   EXPECT_TRUE(copied.wrote_clipboard);
   ASSERT_EQ(clipboard.nodes.size(), std::size_t{2});
+  EXPECT_EQ(clipboard.nodes.front().remark, kNodeRemark);
   ASSERT_EQ(clipboard.edges.size(), std::size_t{1}) << "只留下两端都在选区里的边";
   EXPECT_EQ(clipboard.edges.front().from, std::size_t{0});
   EXPECT_EQ(clipboard.edges.front().to, std::size_t{1});
@@ -276,6 +279,7 @@ TEST(WorkbenchClipboard, CopyKeepsInternalEdgeAndDropsExternal) {
   ASSERT_EQ(pasted.created.size(), std::size_t{2});
   EXPECT_EQ(pasted.created[0]->getName(), "Alpha") << "空图上恢复原名";
   EXPECT_EQ(pasted.created[1]->getName(), "Beta");
+  EXPECT_EQ(pasted.created[0]->remark(), kNodeRemark) << "备注跟着粘贴";
   EXPECT_FLOAT_EQ(other_poses[pasted.created[0].get()].x, kPasteX);
   EXPECT_FLOAT_EQ(other_poses[pasted.created[0].get()].y, kPasteY);
   EXPECT_FLOAT_EQ(other_poses[pasted.created[1].get()].x,

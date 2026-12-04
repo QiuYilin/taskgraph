@@ -40,6 +40,8 @@ struct ScopedImGui {
     // 无渲染后端：声明支持动态字体纹理，避免 NewFrame 要求预建 atlas。
     io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
     io.Fonts->AddFontDefault();
+    // 测试不写 imgui.ini，避免在仓库根目录留下运行产物。
+    io.IniFilename = nullptr;
   }
   ~ScopedImGui() {
     ImGui::DestroyContext();
@@ -180,6 +182,32 @@ TEST(NodeDescription, PanelRendersSelectedNode) {
   Ui ui(controller);
   const std::shared_ptr<tg::Node> node = controller.createNode("Int");
   ASSERT_NE(node, nullptr);
+
+  // 第一帧建窗口，第二帧让内容尺寸结算。
+  ImGui::NewFrame();
+  UiTestPeer::ShowNodeDescriptionPanel(ui, node);
+  ImGui::EndFrame();
+  ImGui::NewFrame();
+  UiTestPeer::ShowNodeDescriptionPanel(ui, node);
+  ImGui::EndFrame();
+
+  ImGuiWindow* window = ImGui::FindWindowByName(
+      tg::ui::NodeDescriptionWindowName().c_str());
+  ASSERT_NE(window, nullptr);
+  EXPECT_GT(window->ContentSize.y, 0.0f);
+}
+
+TEST(NodeDescription, PanelRendersNodeRemark) {
+  ScopedImGui imgui_scope;
+  tg::ui::SetLanguage(tg::ui::Language::English);
+  tg::Controller controller;
+  controller.registerNodeType<PickDescriptionTestNode>(
+      "Int", "Math",
+      tg::NodeTypeText{"数学", kEnglishDescription, kChineseDescription, ""});
+  Ui ui(controller);
+  const std::shared_ptr<tg::Node> node = controller.createNode("Int");
+  ASSERT_NE(node, nullptr);
+  node->setRemark("remember this node");
 
   // 第一帧建窗口，第二帧让内容尺寸结算。
   ImGui::NewFrame();

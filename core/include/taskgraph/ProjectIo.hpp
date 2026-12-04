@@ -25,7 +25,7 @@ class TASKGRAPH_EXPORT ProjectIo {
 
   /** \brief 从工程目录加载图到 controller（先清空已有图）。
    *
-   *  兼容 v1/v2/v3（v1 节点 name 等于 type、允许重名）。
+   *  兼容 v1/v2/v3/v4（v1 节点 name 等于 type、允许重名）。
    *
    *  \param[in,out] controller 载入目标；先清空已有图再填入。
    *  \param[in] root 工程目录。

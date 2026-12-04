@@ -31,6 +31,8 @@ inline constexpr int kDockLayoutSettleFrameCount = 4;
 struct WorkbenchDockingState {
   bool primary_visible = true;
   bool secondary_visible = true;
+  bool properties_visible = true;
+  bool description_visible = true;
   bool panel_visible = true;
   bool activity_visible = true;
   MaximizedView maximized = MaximizedView::None;
@@ -74,6 +76,18 @@ inline std::vector<const PanelView*> SortedPanels(
 
 }  // namespace workbench_docking_detail
 
+// 最大化/还原叠层挂在当前可见的辅助侧栏页签上；Properties 关闭后由 Description 接管。
+inline std::string SecondarySideBarActionWindow(bool properties_visible,
+                                                bool description_visible) {
+  if (properties_visible) {
+    return tg::ui::PropertiesWindowName();
+  }
+  if (description_visible) {
+    return tg::ui::NodeDescriptionWindowName();
+  }
+  return {};
+}
+
 // 按当前状态劈停靠格。最大化时不劈，目标视图直接占满 MainDockSpace。
 inline std::vector<HelloImGui::DockingSplit> MakeWorkbenchDockingSplits(
     const WorkbenchDockingState& state) {
@@ -115,10 +129,15 @@ inline std::vector<WorkbenchDockableSpec> MakeWorkbenchDockableSpecs(
   std::vector<WorkbenchDockableSpec> specs;
   // 最大化：只留目标视图，其它窗口不进列表。
   if (state.maximized == MaximizedView::Properties) {
-    specs.push_back(WorkbenchDockableSpec{tg::ui::PropertiesWindowName(),
-                                          kMainDockSpaceName, ""});
-    specs.push_back(WorkbenchDockableSpec{tg::ui::NodeDescriptionWindowName(),
-                                          kMainDockSpaceName, ""});
+    // 两个页签各自可关闭；最大化区域只留可见页签。
+    if (state.properties_visible) {
+      specs.push_back(WorkbenchDockableSpec{tg::ui::PropertiesWindowName(),
+                                            kMainDockSpaceName, ""});
+    }
+    if (state.description_visible) {
+      specs.push_back(WorkbenchDockableSpec{tg::ui::NodeDescriptionWindowName(),
+                                            kMainDockSpaceName, ""});
+    }
     return specs;
   }
   if (state.maximized == MaximizedView::Output) {
@@ -137,10 +156,14 @@ inline std::vector<WorkbenchDockableSpec> MakeWorkbenchDockableSpecs(
   specs.push_back(
       WorkbenchDockableSpec{tg::ui::CanvasWindowName(), kMainDockSpaceName, ""});
   if (state.secondary_visible) {
-    specs.push_back(WorkbenchDockableSpec{tg::ui::PropertiesWindowName(),
-                                          kPropertiesDockSpaceName, ""});
-    specs.push_back(WorkbenchDockableSpec{tg::ui::NodeDescriptionWindowName(),
-                                          kPropertiesDockSpaceName, ""});
+    if (state.properties_visible) {
+      specs.push_back(WorkbenchDockableSpec{tg::ui::PropertiesWindowName(),
+                                            kPropertiesDockSpaceName, ""});
+    }
+    if (state.description_visible) {
+      specs.push_back(WorkbenchDockableSpec{tg::ui::NodeDescriptionWindowName(),
+                                            kPropertiesDockSpaceName, ""});
+    }
   }
   if (state.panel_visible) {
     for (const PanelView* view : workbench_docking_detail::SortedPanels(panels)) {

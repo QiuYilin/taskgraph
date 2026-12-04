@@ -201,7 +201,11 @@ inline void Ui::PrepareWorkbenchLayout() {
       }
     }
     if (_parts.secondary_sidebar_visible) {
-      const std::string label = tg::ui::PropertiesWindowName();
+      // Properties 关闭时用 Description 量同一块辅助侧栏的宽度。
+      const std::string label =
+          _parts.properties_visible
+              ? tg::ui::PropertiesWindowName()
+              : tg::ui::NodeDescriptionWindowName();
       const float ratio = DockSplitRatioOfWindow(label.c_str(), ImGuiAxis_X);
       if (ratio > 0.0f) {
         _secondary_sidebar_ratio = ClampDockSplitRatio(ratio);
@@ -250,9 +254,11 @@ inline void Ui::EnsureDockedRegionsStillDocked() {
   if (_maximized_view == MaximizedView::Properties) {
     const std::string properties = tg::ui::PropertiesWindowName();
     const std::string description = tg::ui::NodeDescriptionWindowName();
-    // 属性或说明被拖成浮动就强制重建回停靠。
-    if (!WindowDocked(properties.c_str()) ||
-        !WindowDocked(description.c_str())) {
+    // 只检查实际可见的辅助侧栏页签；被关闭的页签不应把布局一直标脏。
+    const bool floating =
+        (_parts.properties_visible && !WindowDocked(properties.c_str())) ||
+        (_parts.description_visible && !WindowDocked(description.c_str()));
+    if (floating) {
       _workbench_layout_dirty = true;
       _force_layout_reset = true;
     }
@@ -261,9 +267,11 @@ inline void Ui::EnsureDockedRegionsStillDocked() {
   if (_parts.secondary_sidebar_visible) {
     const std::string properties = tg::ui::PropertiesWindowName();
     const std::string description = tg::ui::NodeDescriptionWindowName();
-    // 属性或说明被拖成浮动就强制重建回停靠。
-    if (!WindowDocked(properties.c_str()) ||
-        !WindowDocked(description.c_str())) {
+    // 只检查实际可见的辅助侧栏页签；被关闭的页签不应把布局一直标脏。
+    const bool floating =
+        (_parts.properties_visible && !WindowDocked(properties.c_str())) ||
+        (_parts.description_visible && !WindowDocked(description.c_str()));
+    if (floating) {
       _workbench_layout_dirty = true;
       _force_layout_reset = true;
       return;
@@ -288,6 +296,8 @@ inline WorkbenchDockingState Ui::CurrentWorkbenchDockingState() const {
   WorkbenchDockingState state;
   state.primary_visible = _parts.primary_sidebar_visible;
   state.secondary_visible = _parts.secondary_sidebar_visible;
+  state.properties_visible = _parts.properties_visible;
+  state.description_visible = _parts.description_visible;
   state.panel_visible = _parts.panel_visible;
   state.activity_visible = _parts.activity_bar_visible;
   state.maximized = _maximized_view;
@@ -442,8 +452,12 @@ inline void Ui::ApplyWorkbenchDockNodeFlags() {
     const std::string name = tg::ui::CanvasWindowName();
     center_id = dock_node_of(name.c_str());
   } else if (_maximized_view == MaximizedView::Properties) {
-    const std::string name = tg::ui::PropertiesWindowName();
-    center_id = dock_node_of(name.c_str());
+    const std::string name = SecondarySideBarActionWindow(
+        _parts.properties_visible, _parts.description_visible);
+    // 两个页签都关闭时没有可解析的节点，回退到 MainDockSpace。
+    if (!name.empty()) {
+      center_id = dock_node_of(name.c_str());
+    }
   } else {
     for (const PanelView& view : _parts.panel_views) {
       const std::string name =

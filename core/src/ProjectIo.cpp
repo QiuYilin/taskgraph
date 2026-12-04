@@ -25,6 +25,7 @@ using json = nlohmann::json;
 
 constexpr const char* kJsonKeyFileVersion = "fileVersion";
 constexpr const char* kJsonKeyName = "name";
+constexpr const char* kJsonKeyRemark = "remark";
 constexpr const char* kJsonKeyGraphs = "graphs";
 constexpr const char* kJsonKeyFile = "file";
 constexpr const char* kJsonKeyNodes = "nodes";
@@ -156,6 +157,10 @@ json SerializeNode(const Node& node, std::size_t node_id,
   node_json[kJsonKeyType] =
       node.typeId().empty() ? node.getName() : node.typeId();
   node_json[kJsonKeyName] = node.getName();
+  // 备注是用户给这个实例写的数据；空备注不落盘，保持文件干净。
+  if (!node.remark().empty()) {
+    node_json[kJsonKeyRemark] = node.remark();
+  }
 
   json properties = json::array();
   for (const auto& property : node.getProperties()) {
@@ -263,6 +268,12 @@ void LoadNodeFields(Node& node, const json& node_json,
                     const std::filesystem::path& root,
                     const NodePoseSetter& pose_setter) {
   // identifier 由载入流程在 addNode 后应用，这里不再直接写 name。
+
+  // 旧工程没有 remark，按空备注载入。
+  if (node_json.contains(kJsonKeyRemark) &&
+      node_json.at(kJsonKeyRemark).is_string()) {
+    node.setRemark(node_json.at(kJsonKeyRemark).get<std::string>());
+  }
 
   if (node_json.contains(kJsonKeyProperties) &&
       node_json.at(kJsonKeyProperties).is_array()) {
@@ -471,7 +482,7 @@ bool ProjectIo::load(Controller& controller, const std::filesystem::path& root,
 
   const std::uint32_t version =
       manifest.value(kJsonKeyFileVersion, static_cast<std::uint32_t>(0));
-  // 兼容 v1（name 等于 type、允许重名）、v2 与当前 v3。
+  // 兼容 v1（name 等于 type、允许重名）、v2、v3 与当前 v4。
   if (version < 1 || version > kProjectFileVersion) {
     TG_LOG_ERROR(LogCategory::IO, "open project: unsupported fileVersion {}", version);
     return false;

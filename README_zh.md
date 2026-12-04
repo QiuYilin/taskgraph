@@ -136,7 +136,7 @@ int main() {
 }
 ```
 
-0.3.0 起：属性值支持 `double`，可用 `PropertyHints`（`editor`、`min`/`max`/`step`/`decimals`、枚举 `choices`、`is_project_path`）；`registerNodeType<NodeT>(caption, category)` 让 palette 与节点菜单按类别分组；`Node::refreshPortTypes()` 让节点按属性切换端口类型（不兼容的边自动断开）。工程文件版本升到 3，仍可载入 v1/v2。CMake 安装包可按 `find_package(taskgraph COMPONENTS Core Ui)` 消费：`taskgraph::Ui` 导出平铺的 Ui/UiModel 头目录，CI 会构建一个只消费安装包的最小工程。
+0.3.0 起：属性值支持 `double`，可用 `PropertyHints`（`editor`、`min`/`max`/`step`/`decimals`、枚举 `choices`、`is_project_path`）；`registerNodeType<NodeT>(caption, category)` 让 palette 与节点菜单按类别分组；`Node::refreshPortTypes()` 让节点按属性切换端口类型（不兼容的边自动断开）。工程文件版本升到 4，仍可载入 v1/v2/v3。CMake 安装包可按 `find_package(taskgraph COMPONENTS Core Ui)` 消费：`taskgraph::Ui` 导出平铺的 Ui/UiModel 头目录，CI 会构建一个只消费安装包的最小工程。
 
 0.4.0 起：可用 `tg::NodeTypeText` 注册分类中文名、英文/中文说明和文档 URL；ImGui 工作台可在运行时切换 **English / 中文**。节点种类 Quick Pick 悬停显示说明；辅助侧栏新增 **Description** 页签，跟随当前选中节点，页签里的 **Open Documentation** 打开登记的 URL。Ui 在 `ui/imgui/assets/fonts` 随包交付 `NotoSansSC-Regular.otf`（OFL）；给目标加 `taskgraph_ui_copy_assets(target)`（安装包消费时在 `find_package(taskgraph COMPONENTS Core Ui)` 之后调用）即可把 `assets/` 复制到可执行文件旁。下游用 `tg::ui::RegisterTranslations({{"English", "中文"}})` 扩展同一套切换，并在自己的文案处调用 `tg::ui::Tr`。语言写入 `session.json` 的 `ui_language`（`"en"` / `"zh"`），重启后恢复。下游接口与示例见 [docs/node-description-i18n.md](docs/node-description-i18n.md)。
 
@@ -148,7 +148,7 @@ int main() {
 
 ### ImGui 版
 
-默认后端：基于 Hello ImGui 的停靠工作台，带活动栏、Explorer/Search、可编辑的 Node Catalog、imgui-node-editor 画布、属性表、Output 面板和 Dark / Light 主题。依赖很轻量：Hello ImGui、imgui、imgui-node-editor 和 GLFW/OpenGL，不像 Qt 版那样要拉一整套 qtbase。它们也都是 MIT/zlib/OFL 这类宽松许可证，没有 Qt 的 LGPL/GPL 义务或商业授权。
+默认后端：基于 Hello ImGui 的停靠工作台，带活动栏、Explorer/Search、可编辑的 Node Catalog、节点种类说明覆盖与节点实例备注、imgui-node-editor 画布、属性表、Output 面板和 Dark / Light 主题。依赖很轻量：Hello ImGui、imgui、imgui-node-editor 和 GLFW/OpenGL，不像 Qt 版那样要拉一整套 qtbase。它们也都是 MIT/zlib/OFL 这类宽松许可证，没有 Qt 的 LGPL/GPL 义务或商业授权。
 
 ```
 #include "taskgraph/taskgraph.hpp"

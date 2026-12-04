@@ -6,6 +6,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
+
 TEST(ThemeSwitch, KeepsDpiScaledMetrics) {
   ImGuiContext* const previous = ImGui::GetCurrentContext();
   IMGUI_CHECKVERSION();
@@ -47,6 +49,41 @@ TEST(ThemeSwitch, KeepsDpiScaledMetrics) {
     EXPECT_FLOAT_EQ(style.ScrollbarSize, 28.0f);
     EXPECT_LT(style.Colors[ImGuiCol_WindowBg].x, 0.5f);
     EXPECT_LT(theme_detail::CurrentTokens().editor_background.r, 0.5f);
+  }
+  ImGui::DestroyContext();
+  if (previous != nullptr) {
+    ImGui::SetCurrentContext(previous);
+  }
+}
+
+TEST(ThemeSwitch, UnfocusedCanvasKeepsSelectionRingVisible) {
+  ImGuiContext* const previous = ImGui::GetCurrentContext();
+  IMGUI_CHECKVERSION();
+  ImGui::CreateContext();
+  {
+    tg::Controller controller;
+    Ui ui(controller);
+    ui.SetTheme("dark-modern");
+
+    ax::NodeEditor::Style editor_style;
+    ApplyFlowCanvasTheme(editor_style, true);
+    const ImVec4 focused =
+        editor_style.Colors[ax::NodeEditor::StyleColor_SelNodeBorder];
+    ApplyFlowCanvasTheme(editor_style, false);
+    const ImVec4 unfocused =
+        editor_style.Colors[ax::NodeEditor::StyleColor_SelNodeBorder];
+    const ImVec4 normal =
+        ToImVec4(theme_detail::CurrentTokens().editor_group_border);
+
+    // 失焦环仍要有透明度，且比聚焦时弱。
+    EXPECT_LT(unfocused.w, focused.w);
+    EXPECT_GT(unfocused.w, 0.0f);
+    // 不能退回普通边框色，否则看起来像取消选中。
+    constexpr float kColorDifferenceEpsilon = 0.01f;
+    const float difference = std::abs(unfocused.x - normal.x) +
+                             std::abs(unfocused.y - normal.y) +
+                             std::abs(unfocused.z - normal.z);
+    EXPECT_GT(difference, kColorDifferenceEpsilon);
   }
   ImGui::DestroyContext();
   if (previous != nullptr) {

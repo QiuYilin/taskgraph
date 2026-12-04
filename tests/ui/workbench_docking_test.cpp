@@ -155,6 +155,77 @@ TEST(WorkbenchDockingModel, DockableSpecsMatchBeginNames) {
   EXPECT_EQ(specs[5].dock_space_name, kPanelDockSpaceName);
 }
 
+TEST(WorkbenchDockingModel, HiddenPropertiesKeepsDescription) {
+  std::vector<PanelView> panels;
+  panels.push_back(MakePanel("output", "Output", 0));
+
+  WorkbenchDockingState state = AllVisibleState();
+  state.properties_visible = false;
+  std::vector<WorkbenchDockableSpec> specs =
+      MakeWorkbenchDockableSpecs(state, panels);
+
+  ASSERT_EQ(specs.size(), 4u) << "project, canvas, description, output";
+  EXPECT_EQ(specs[2].label, kNodeDescriptionWindowLabel);
+  EXPECT_EQ(specs[2].dock_space_name, kPropertiesDockSpaceName);
+  EXPECT_EQ(specs[3].label, "Output###output")
+      << "Properties tab no longer occupies a slot";
+
+  state.maximized = MaximizedView::Properties;
+  specs = MakeWorkbenchDockableSpecs(state, panels);
+  ASSERT_EQ(specs.size(), 1u) << "maximized area keeps only Description";
+  EXPECT_EQ(specs[0].label, kNodeDescriptionWindowLabel);
+  EXPECT_EQ(specs[0].dock_space_name, kMainDockSpaceName);
+}
+
+TEST(WorkbenchDockingModel, HiddenDescriptionKeepsProperties) {
+  std::vector<PanelView> panels;
+  panels.push_back(MakePanel("output", "Output", 0));
+
+  WorkbenchDockingState state = AllVisibleState();
+  state.description_visible = false;
+  std::vector<WorkbenchDockableSpec> specs =
+      MakeWorkbenchDockableSpecs(state, panels);
+
+  ASSERT_EQ(specs.size(), 4u) << "project, canvas, properties, output";
+  EXPECT_EQ(specs[2].label, kPropertiesWindowLabel);
+  EXPECT_EQ(specs[2].dock_space_name, kPropertiesDockSpaceName);
+
+  state.maximized = MaximizedView::Properties;
+  specs = MakeWorkbenchDockableSpecs(state, panels);
+  ASSERT_EQ(specs.size(), 1u) << "maximized area keeps only Properties";
+  EXPECT_EQ(specs[0].label, kPropertiesWindowLabel);
+}
+
+TEST(WorkbenchDockingModel, HiddenBothTabsDropSecondarySpecs) {
+  std::vector<PanelView> panels;
+  panels.push_back(MakePanel("output", "Output", 0));
+
+  WorkbenchDockingState state = AllVisibleState();
+  state.properties_visible = false;
+  state.description_visible = false;
+  std::vector<WorkbenchDockableSpec> specs =
+      MakeWorkbenchDockableSpecs(state, panels);
+
+  ASSERT_EQ(specs.size(), 3u) << "project, canvas, output";
+  EXPECT_EQ(specs[0].label, kProjectWindowLabel);
+  EXPECT_EQ(specs[1].label, kCanvasWindowLabel);
+  EXPECT_EQ(specs[2].label, "Output###output");
+
+  state.maximized = MaximizedView::Properties;
+  EXPECT_TRUE(MakeWorkbenchDockableSpecs(state, panels).empty())
+      << "maximized secondary sidebar has no tab left";
+}
+
+TEST(WorkbenchDockingModel, MaximizeActionFollowsVisibleTab) {
+  EXPECT_EQ(SecondarySideBarActionWindow(true, true),
+            tg::ui::PropertiesWindowName());
+  EXPECT_EQ(SecondarySideBarActionWindow(false, true),
+            tg::ui::NodeDescriptionWindowName());
+  EXPECT_EQ(SecondarySideBarActionWindow(true, false),
+            tg::ui::PropertiesWindowName());
+  EXPECT_TRUE(SecondarySideBarActionWindow(false, false).empty());
+}
+
 TEST(WorkbenchDockingModel, HiddenRegionsDropSpecs) {
   std::vector<PanelView> panels;
   panels.push_back(MakePanel("output", "Output", 0));

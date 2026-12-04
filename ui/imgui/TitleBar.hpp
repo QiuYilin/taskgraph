@@ -223,6 +223,9 @@ inline void Ui::ShowWindowTitleBar(
     if (ImGui::MenuItem(tg::ui::Tr("Properties"))) {
       ExecuteCommand("view.toggleProperties");
     }
+    if (ImGui::MenuItem(tg::ui::Tr("Description"))) {
+      ExecuteCommand("view.toggleDescription");
+    }
     if (ImGui::MenuItem(tg::ui::Tr("Output"))) {
       ExecuteCommand("view.toggleOutput");
     }

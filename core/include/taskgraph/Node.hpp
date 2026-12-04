@@ -270,6 +270,16 @@ public:
    */
   void setTypeId(std::string type_id) { _type_id = std::move(type_id); }
 
+  /** \brief 用户给这个具体节点写的备注。
+   *  \return 备注文本；没有备注时为空串。
+   */
+  const std::string& remark() const { return _remark; }
+
+  /** \brief 设置用户备注；空串表示没有备注。
+   *  \param[in] remark 备注文本。
+   */
+  void setRemark(std::string remark) { _remark = std::move(remark); }
+
   /** \brief 设置节点显示名；若已挂到图上，同步任务名。
    *  \param[in] name 新名称。
    */
@@ -355,6 +365,7 @@ public:
   mutable std::vector<std::shared_ptr<Property>> _input_properties;
   std::string _name;
   std::string _type_id;
+  std::string _remark;
   std::vector<std::shared_ptr<Property>> _properties;
   // 所属图。只给 setProperty 找到断边入口；addNode 写入，removeNode 与 Graph 析构清空。
   Graph* _graph = nullptr;

@@ -282,6 +282,10 @@ TEST(WorkbenchParts, DefaultsShowAllRegions) {
       << "primary sidebar visible by default";
   EXPECT_TRUE(parts.secondary_sidebar_visible)
       << "secondary sidebar visible by default";
+  EXPECT_TRUE(parts.properties_visible)
+      << "properties tab visible by default";
+  EXPECT_TRUE(parts.description_visible)
+      << "description tab visible by default";
   EXPECT_TRUE(parts.panel_visible) << "panel visible by default";
   EXPECT_TRUE(parts.status_bar_visible) << "status bar visible by default";
 }
