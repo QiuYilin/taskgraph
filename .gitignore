@@ -29,6 +29,9 @@ kilo.json
 # 运行时日志，不进 Git
 logs/
 
+# Hello ImGui 运行时布局，不进 Git
+imgui.ini
+
 # UML 暂时只留在本机，不进 Git
 uml/
 *.puml
