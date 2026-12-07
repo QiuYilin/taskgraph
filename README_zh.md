@@ -136,9 +136,9 @@ int main() {
 }
 ```
 
-0.3.0 起：属性值支持 `double`，可用 `PropertyHints`（`editor`、`min`/`max`/`step`/`decimals`、枚举 `choices`、`is_project_path`）；`registerNodeType<NodeT>(caption, category)` 让 palette 与节点菜单按类别分组；`Node::refreshPortTypes()` 让节点按属性切换端口类型（不兼容的边自动断开）。工程文件版本升到 4，仍可载入 v1/v2/v3。CMake 安装包可按 `find_package(taskgraph COMPONENTS Core Ui)` 消费：`taskgraph::Ui` 导出平铺的 Ui/UiModel 头目录，CI 会构建一个只消费安装包的最小工程。
+0.3.0 起：属性值支持 `double`，可用 `PropertyHints`（`editor`、`min`/`max`/`step`/`decimals`、枚举 `choices`、`is_project_path`）；`registerNodeType<NodeT>(caption, category)` 让 palette 与节点菜单按类别分组；`Node::refreshPortTypes()` 让节点按属性切换端口类型（不兼容的边自动断开）。工程文件版本升到 3，仍可载入 v1/v2。CMake 安装包可按 `find_package(taskgraph COMPONENTS Core Ui)` 消费：`taskgraph::Ui` 导出平铺的 Ui/UiModel 头目录，CI 会构建一个只消费安装包的最小工程。
 
-0.4.0 起：可用 `tg::NodeTypeText` 注册分类中文名、英文/中文说明和文档 URL；ImGui 工作台可在运行时切换 **English / 中文**。节点种类 Quick Pick 悬停显示说明；辅助侧栏新增 **Description** 页签，跟随当前选中节点，页签里的 **Open Documentation** 打开登记的 URL。Ui 在 `ui/imgui/assets/fonts` 随包交付 `NotoSansSC-Regular.otf`（OFL）；给目标加 `taskgraph_ui_copy_assets(target)`（安装包消费时在 `find_package(taskgraph COMPONENTS Core Ui)` 之后调用）即可把 `assets/` 复制到可执行文件旁。下游用 `tg::ui::RegisterTranslations({{"English", "中文"}})` 扩展同一套切换，并在自己的文案处调用 `tg::ui::Tr`。语言写入 `session.json` 的 `ui_language`（`"en"` / `"zh"`），重启后恢复。下游接口与示例见 [docs/node-description-i18n.md](docs/node-description-i18n.md)。
+0.5.0 起：ImGui 工作台迁到 Hello ImGui，并在其上补全编辑器能力。可用 `tg::NodeTypeText` 注册分类中文名、英文/中文说明和文档 URL；工作台可在运行时切换 **English / 中文**，语言写入 `session.json` 的 `ui_language`，随包在 `ui/imgui/assets/fonts` 交付 `NotoSansSC-Regular.otf`（OFL）；给目标加 `taskgraph_ui_copy_assets(target)` 即可把 `assets/` 复制到可执行文件旁。下游用 `tg::ui::RegisterTranslations({{"English", "中文"}})` 扩展同一套切换，并在自己的文案处调用 `tg::ui::Tr`，接口见 [docs/node-description-i18n.md](docs/node-description-i18n.md)。辅助侧栏新增 **Description** 页签与 **Open Documentation**；活动栏新增可编辑的 **Node Catalog**，目录存放在应用用户目录；节点种类可覆盖内置说明（`node_type_descriptions.json`）；节点实例备注随工程保存。工程文件版本为 4，仍可载入 v1/v2/v3。Qt 工作台的 **Show Type Names** 与 ImGui 版对齐。
 
 ## core + ui
 
