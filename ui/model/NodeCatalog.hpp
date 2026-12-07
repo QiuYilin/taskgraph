@@ -54,6 +54,8 @@ struct CatalogPickerRow {
   const tg::NodeTypeInfo* kind = nullptr;
   bool missing = false;
   std::string type_id;
+  int depth = 0;               /**< 树缩进层级；根层为 0。 */
+  NodeCatalogPath folder_path; /**< header 行的文件夹路径；其它行为空。 */
 };
 
 /** \brief 全量来源的一行；header 行带该分组的第一个种类，供本地化分类名。 */
@@ -94,7 +96,13 @@ class NodeCatalog {
   static constexpr const char* kKindNode = "node";
 
   static std::filesystem::path filePath() {
-    return UiSession::configDirectory() / kFileName;
+    return filePath(UiSession::configDirectory());
+  }
+
+  /** \brief 某个应用配置目录下的目录文件路径。 */
+  static std::filesystem::path filePath(
+      const std::filesystem::path& config_directory) {
+    return config_directory / kFileName;
   }
 
   /** \brief 按注册顺序生成默认目录：非空 category 成文件夹，空 category 留在根。 */
@@ -128,7 +136,14 @@ class NodeCatalog {
   /** \brief 文件不存在时生成默认目录并保存；文件损坏时只回退内存默认目录。 */
   static NodeCatalog LoadOrCreateDefault(
       const std::vector<tg::NodeTypeInfo>& types) {
-    const std::filesystem::path path = filePath();
+    return LoadOrCreateDefault(types, UiSession::configDirectory());
+  }
+
+  /** \brief 按指定应用配置目录读写目录文件。 */
+  static NodeCatalog LoadOrCreateDefault(
+      const std::vector<tg::NodeTypeInfo>& types,
+      const std::filesystem::path& config_directory) {
+    const std::filesystem::path path = filePath(config_directory);
     if (const std::optional<NodeCatalog> loaded = LoadFrom(path)) {
       return *loaded;
     }
@@ -544,21 +559,26 @@ inline std::vector<CatalogPickerRow> CollectPickerRows(
     }
     return nullptr;
   };
-  // 递归先收子项，空文件夹才不会被画出孤立标题。
+  // 递归先收子项，空文件夹才不会被画出孤立标题；同时带上缩进和路径。
   const auto collect_tree = [&](const std::vector<CatalogItem>& items,
+                                NodeCatalogPath path, int depth,
                                 bool parent_matches, auto&& self,
                                 std::vector<CatalogPickerRow>& output) -> void {
-    for (const CatalogItem& item : items) {
+    for (std::size_t item_index = 0; item_index < items.size(); ++item_index) {
+      const CatalogItem& item = items[item_index];
       if (item.kind == CatalogItem::Kind::Folder) {
+        NodeCatalogPath child_path = path;
+        child_path.push_back(item_index);
         const bool folder_matches =
             LabelMatchesFilter(item.name, filter);
         std::vector<CatalogPickerRow> child_rows;
-        self(item.items, parent_matches || folder_matches, self, child_rows);
+        self(item.items, child_path, depth + 1, parent_matches || folder_matches,
+             self, child_rows);
         // 空文件夹也保留标题，让选择窗口与 My Catalog 结构一致。
         if (filter.empty() || parent_matches || folder_matches ||
             !child_rows.empty()) {
-          output.push_back(
-              CatalogPickerRow{true, item.name, nullptr, false, {}});
+          output.push_back(CatalogPickerRow{true, item.name, nullptr, false, {},
+                                            depth, child_path});
           output.insert(output.end(), child_rows.begin(), child_rows.end());
         }
         continue;
@@ -568,8 +588,13 @@ inline std::vector<CatalogPickerRow> CollectPickerRows(
       if (kind == nullptr) {
         if (filter.empty() || parent_matches ||
             LabelMatchesFilter(item.type_id, filter)) {
-          output.push_back(
-              CatalogPickerRow{false, {}, nullptr, true, item.type_id});
+          output.push_back(CatalogPickerRow{false,
+                                            {},
+                                            nullptr,
+                                            true,
+                                            item.type_id,
+                                            depth,
+                                            {}});
         }
         continue;
       }
@@ -577,12 +602,17 @@ inline std::vector<CatalogPickerRow> CollectPickerRows(
       if (parent_matches || LabelMatchesFilter(kind->caption, filter) ||
           LabelMatchesFilter(kind->category, filter) ||
           LabelMatchesFilter(kind->text.category_zh, filter)) {
-        output.push_back(
-            CatalogPickerRow{false, {}, kind, false, kind->type_id});
+        output.push_back(CatalogPickerRow{false,
+                                          {},
+                                          kind,
+                                          false,
+                                          kind->type_id,
+                                          depth,
+                                          {}});
       }
     }
   };
-  collect_tree(catalog.items(), false, collect_tree, rows);
+  collect_tree(catalog.items(), {}, 0, false, collect_tree, rows);
   return rows;
 }
 
@@ -643,4 +673,80 @@ inline const tg::NodeTypeInfo* ResolveCatalogNode(
     }
   }
   return nullptr;
+}
+
+/** \brief Node Catalog 两块列表的选中状态；只存在运行期。 */
+struct NodeCatalogFocus {
+  std::string selected_node_type;       /**< MY CATALOG 节点条目；空表示没有选节点。 */
+  NodeCatalogPath selected_folder;      /**< MY CATALOG 的 Add 目标分类。 */
+  std::string selected_available_type;  /**< AVAILABLE 选中的种类。 */
+};
+
+/** \brief 选中 MY CATALOG 分类；清掉节点选中，不动 AVAILABLE。 */
+inline void SelectCatalogFolder(NodeCatalogFocus& focus,
+                                const NodeCatalogPath& path) {
+  focus.selected_node_type.clear();
+  focus.selected_folder = path;
+}
+
+/** \brief 选中 MY CATALOG 节点条目；Add 目标同步为它的父分类。 */
+inline void SelectCatalogNode(NodeCatalogFocus& focus, std::string type_id,
+                              const NodeCatalogPath& parent) {
+  focus.selected_node_type = std::move(type_id);
+  focus.selected_folder = parent;
+}
+
+/** \brief 清掉 MY CATALOG 的节点和分类选中；不动 AVAILABLE。 */
+inline void ClearMyCatalogSelection(NodeCatalogFocus& focus) {
+  focus.selected_node_type.clear();
+  focus.selected_folder.clear();
+}
+
+/** \brief 选中 AVAILABLE 行；不改 MY CATALOG 选中和 Add 目标。 */
+inline void SelectAvailableRow(NodeCatalogFocus& focus, std::string type_id) {
+  focus.selected_available_type = std::move(type_id);
+}
+
+/** \brief MY CATALOG 分类行是否高亮；选中节点时父分类不替它高亮。 */
+inline bool CatalogFolderRowSelected(const NodeCatalogFocus& focus,
+                                     const NodeCatalogPath& path) {
+  return focus.selected_node_type.empty() && focus.selected_folder == path;
+}
+
+/** \brief MY CATALOG 节点行是否高亮。 */
+inline bool CatalogNodeRowSelected(const NodeCatalogFocus& focus,
+                                   const std::string& type_id) {
+  return !focus.selected_node_type.empty() &&
+         focus.selected_node_type == type_id;
+}
+
+/** \brief AVAILABLE 行是否高亮。 */
+inline bool AvailableRowSelected(const NodeCatalogFocus& focus,
+                                 const std::string& type_id) {
+  return !focus.selected_available_type.empty() &&
+         focus.selected_available_type == type_id;
+}
+
+/** \brief 当前 Add to My Catalog 的目标分类；未选中或失效时返回根。 */
+inline NodeCatalogPath SelectedCatalogFolder(const NodeCatalog& catalog,
+                                             const NodeCatalogFocus& focus) {
+  return catalog.IsFolder(focus.selected_folder) ? focus.selected_folder
+                                                 : NodeCatalogPath{};
+}
+
+/** \brief 按目录变化同步节点选中：跟随移动，删除后回退到父分类。 */
+inline void SyncCatalogFocus(NodeCatalogFocus& focus,
+                             const NodeCatalog& catalog) {
+  if (!focus.selected_node_type.empty()) {
+    const std::optional<NodeCatalogPath> node_path =
+        catalog.FindNodePath(focus.selected_node_type);
+    if (node_path.has_value()) {
+      focus.selected_folder = NodeCatalogParentPath(*node_path);
+    } else {
+      focus.selected_node_type.clear();
+    }
+  }
+  if (!catalog.IsFolder(focus.selected_folder)) {
+    focus.selected_folder.clear();
+  }
 }

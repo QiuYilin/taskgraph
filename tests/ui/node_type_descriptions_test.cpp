@@ -113,3 +113,26 @@ TEST(NodeTypeDescriptions, SkipsInvalidEntries) {
   EXPECT_EQ(loaded.Find("Valid") != nullptr ? *loaded.Find("Valid") : "",
             "kept");
 }
+
+TEST(NodeTypeDescriptions, ExplicitConfigDirectoryIsIsolated) {
+  const std::filesystem::path root =
+      std::filesystem::temp_directory_path() /
+      "taskgraph_node_type_descriptions_isolation";
+  const std::filesystem::path first_dir = root / "app-a";
+  const std::filesystem::path second_dir = root / "app-b";
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(first_dir);
+  std::filesystem::create_directories(second_dir);
+
+  NodeTypeDescriptions first;
+  first.Set("Int", "first app");
+  ASSERT_TRUE(first.SaveTo(NodeTypeDescriptions::filePath(first_dir)));
+  const NodeTypeDescriptions second =
+      NodeTypeDescriptions::LoadOrCreate(second_dir);
+  EXPECT_EQ(second.Find("Int"), nullptr);
+  EXPECT_TRUE(
+      std::filesystem::exists(NodeTypeDescriptions::filePath(first_dir)));
+  EXPECT_FALSE(
+      std::filesystem::exists(NodeTypeDescriptions::filePath(second_dir)));
+  std::filesystem::remove_all(root);
+}

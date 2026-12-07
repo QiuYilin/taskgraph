@@ -83,6 +83,7 @@ inline void Ui::ShowPrimarySideBar(
         }
       }
       const bool has_project = _controller.hasProjectRoot();
+      bool project_open = !_explorer_project_collapsed;
       ImGui::SetCursorScreenPos(ImVec2(header_min.x, header_max.y));
       if (search_view) {
         ShowSearchSideBar(graphs);
@@ -139,6 +140,24 @@ inline void Ui::ShowPrimarySideBar(
           draw->AddRectFilled(project_row_min, project_row_max,
                               palette.row_hover_bg);
         }
+        // 工程根行的 chevron：只切换整棵图树，不挡右侧新建动作。
+        const float project_chevron_left =
+            project_row_min.x + kExplorerTreeBasePaddingEpx * ui_scale;
+        const float project_chevron_width =
+            kExplorerTreeChevronBoxEpx * ui_scale;
+        ImGui::SetCursorScreenPos(
+            ImVec2(project_chevron_left, project_row_min.y));
+        ImGui::InvisibleButton("##ExplorerProjectChevron",
+                               ImVec2(project_chevron_width, project_row_height));
+        if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
+          _explorer_project_collapsed = !_explorer_project_collapsed;
+          project_open = !_explorer_project_collapsed;
+        }
+        DrawExplorerChevron(
+            draw,
+            ImVec2(project_chevron_left + project_chevron_width * kHalfSpan,
+                   project_row_min.y + project_row_height * kHalfSpan),
+            project_open, palette.text);
         const float label_right_x =
             show_project_actions ? actions_screen_x - action_gap : row_right_x;
         const float project_font_size = kExplorerTreeFontSizeEpx * ui_scale;
@@ -247,7 +266,8 @@ inline void Ui::ShowPrimarySideBar(
         row_y += project_row_height;
       }
       for (int graph_index = 0;
-           has_project && graph_index < static_cast<int>(graphs.size());
+           project_open && has_project &&
+           graph_index < static_cast<int>(graphs.size());
            ++graph_index) {
         const auto& graph = graphs[graph_index];
         ImGui::PushID(graph.get());

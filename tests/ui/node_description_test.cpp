@@ -1,5 +1,5 @@
 // ui 测试：节点说明两个入口。
-// 1. Quick Pick 悬停行要记录说明，并在同帧画出独立说明窗口。
+// 1. Quick Pick 悬停行用原生 tooltip 显示说明，空说明不弹。
 // 2. 辅助侧栏 Description 页签跟随选中节点；没有选中节点时显示提示。
 
 #include "Ui.hpp"
@@ -64,6 +64,18 @@ ImGuiWindow* FindPopupWindow() {
   return nullptr;
 }
 
+// 找到 ImGui 原生 tooltip 窗口；空说明时不应该有。
+ImGuiWindow* FindTooltipWindow() {
+  ImGuiContext& context = *ImGui::GetCurrentContext();
+  for (int i = context.Windows.Size - 1; i >= 0; --i) {
+    ImGuiWindow* window = context.Windows[i];
+    if ((window->Flags & ImGuiWindowFlags_Tooltip) != 0) {
+      return window;
+    }
+  }
+  return nullptr;
+}
+
 }  // namespace
 
 // 测试专用访问：真正调用 Quick Pick 与辅助侧栏说明面板的绘制函数。
@@ -72,25 +84,16 @@ struct UiTestPeer {
                        const std::vector<std::shared_ptr<tg::Graph>>& graphs) {
     ui.ShowPickNodeKindPopup(graphs);
   }
-  static void ShowPickDescription(Ui& ui) {
-    ui.ShowPickNodeDescriptionWindow();
-  }
   static void ShowNodeDescriptionPanel(
       Ui& ui, const std::shared_ptr<tg::Node>& selected_node) {
     ui.ShowNodeDescriptionPanel(selected_node);
   }
-  static bool PickDescriptionOpen(const Ui& ui) {
-    return ui._pick_description_open;
-  }
-  static const std::string& PickDescriptionCaption(const Ui& ui) {
-    return ui._pick_description_caption;
-  }
-  static const std::string& PickDescriptionText(const Ui& ui) {
-    return ui._pick_description_text;
+  static void SetPickCatalogSource(Ui& ui, PickCatalogSource source) {
+    ui._focus.pick_catalog_source() = source;
   }
 };
 
-TEST(NodeDescription, QuickPickHoverDrawsSeparateWindow) {
+TEST(NodeDescription, QuickPickHoverShowsNativeTooltip) {
   ScopedImGui imgui_scope;
   tg::ui::SetLanguage(tg::ui::Language::English);
   tg::Controller controller;
@@ -113,9 +116,8 @@ TEST(NodeDescription, QuickPickHoverDrawsSeparateWindow) {
   ASSERT_NE(popup, nullptr) << "Quick Pick popup should exist";
   ASSERT_GT(popup->Size.y, 0.0f);
 
-  bool hovered = false;
-  float hover_y = 0.0f;
   const float x = popup->Pos.x + popup->Size.x * 0.5f;
+  ImGuiWindow* tooltip = nullptr;
   for (float y = popup->Pos.y + 10.0f;
        y < popup->Pos.y + popup->Size.y; y += 4.0f) {
     io.AddMousePosEvent(x, y);
@@ -123,53 +125,121 @@ TEST(NodeDescription, QuickPickHoverDrawsSeparateWindow) {
     ImGui::Begin("Host");
     UiTestPeer::ShowPick(ui, graphs);
     ImGui::End();
-    UiTestPeer::ShowPickDescription(ui);
     ImGui::EndFrame();
-    if (UiTestPeer::PickDescriptionOpen(ui)) {
-      hovered = true;
-      hover_y = y;
+    popup = FindPopupWindow();
+    tooltip = FindTooltipWindow();
+    if (tooltip != nullptr) {
       break;
     }
   }
 
-  ASSERT_TRUE(hovered) << "hovering a Quick Pick row should record description";
-  EXPECT_EQ(UiTestPeer::PickDescriptionCaption(ui), "Int");
-  EXPECT_EQ(UiTestPeer::PickDescriptionText(ui), kEnglishDescription);
+  ASSERT_NE(tooltip, nullptr)
+      << "hovering a Quick Pick row should open a native tooltip";
+  EXPECT_GT(tooltip->Size.x, 0.0f);
+  EXPECT_GT(tooltip->Size.y, 0.0f);
+  // 原来的自绘说明窗不应再出现。
+  EXPECT_EQ(ImGui::FindWindowByName("###PickNodeKindDescription"), nullptr);
 
-  // 再画一帧，让 auto-resize 把内容尺寸结算进窗口。
-  io.AddMousePosEvent(x, hover_y);
-  ImGui::NewFrame();
-  ImGui::Begin("Host");
-  UiTestPeer::ShowPick(ui, graphs);
-  ImGui::End();
-  UiTestPeer::ShowPickDescription(ui);
-  ImGui::EndFrame();
-  ImGuiWindow* description =
-      ImGui::FindWindowByName("###PickNodeKindDescription");
-  ASSERT_NE(description, nullptr) << "description must be a separate window";
-  EXPECT_GT(description->Size.y, 0.0f);
-  EXPECT_GT(description->ContentSize.y, 0.0f);
-
-  // 窗口必须画在宿主之上；NoBringToFrontOnFocus 会把它 push_front 到最底层。
+  // 原生 tooltip 也必须画在 Quick Pick popup 之上。
   ImGuiContext& context = *ImGui::GetCurrentContext();
-  int host_index = -1;
-  int description_index = -1;
+  int popup_index = -1;
+  int tooltip_index = -1;
   for (int i = 0; i < context.Windows.Size; ++i) {
-    if (context.Windows[i]->Name == std::string("Host")) {
-      host_index = i;
+    if (context.Windows[i] == popup) {
+      popup_index = i;
     }
-    if (context.Windows[i] == description) {
-      description_index = i;
+    if (context.Windows[i] == tooltip) {
+      tooltip_index = i;
     }
   }
-  ASSERT_NE(host_index, -1);
-  ASSERT_NE(description_index, -1);
-  EXPECT_GT(description_index, host_index)
-      << "description window must draw after the host, not behind it";
+  ASSERT_NE(popup_index, -1);
+  ASSERT_NE(tooltip_index, -1);
+  EXPECT_GT(tooltip_index, popup_index)
+      << "tooltip must draw above the Quick Pick popup";
+}
 
-  // 右侧有空间时应贴在 Quick Pick 右边并留在屏幕内。
-  EXPECT_GT(description->Pos.x, popup->Pos.x + popup->Size.x - 1.0f);
-  EXPECT_LE(description->Pos.x + description->Size.x, io.DisplaySize.x + 1.0f);
+TEST(NodeDescription, QuickPickHoverWithoutDescriptionShowsNoTooltip) {
+  ScopedImGui imgui_scope;
+  tg::ui::SetLanguage(tg::ui::Language::English);
+  tg::Controller controller;
+  controller.registerNodeType<PickDescriptionTestNode>(
+      "Int", "Math", tg::NodeTypeText{"数学", "", "", ""});
+  Ui ui(controller);
+  const auto& graphs = controller.getGraphs();
+
+  ImGuiIO& io = ImGui::GetIO();
+  io.AddMousePosEvent(5.0f, 5.0f);
+  ImGui::NewFrame();
+  ImGui::Begin("Host");
+  ImGui::OpenPopup(kPickNodeKindPopupId);
+  UiTestPeer::ShowPick(ui, graphs);
+  ImGui::End();
+  ImGui::EndFrame();
+
+  ImGuiWindow* popup = FindPopupWindow();
+  ASSERT_NE(popup, nullptr) << "Quick Pick popup should exist";
+  ASSERT_GT(popup->Size.y, 0.0f);
+
+  const float x = popup->Pos.x + popup->Size.x * 0.5f;
+  bool tooltip_seen = false;
+  for (float y = popup->Pos.y + 10.0f;
+       y < popup->Pos.y + popup->Size.y; y += 4.0f) {
+    io.AddMousePosEvent(x, y);
+    ImGui::NewFrame();
+    ImGui::Begin("Host");
+    UiTestPeer::ShowPick(ui, graphs);
+    ImGui::End();
+    ImGui::EndFrame();
+    tooltip_seen = tooltip_seen || FindTooltipWindow() != nullptr;
+  }
+
+  EXPECT_FALSE(tooltip_seen)
+      << "empty description must not open a tooltip, same as Available";
+}
+
+TEST(NodeDescription, QuickPickAvailableShowsKindsOutsideMyCatalog) {
+  ScopedImGui imgui_scope;
+  tg::ui::SetLanguage(tg::ui::Language::English);
+  tg::Controller controller;
+  // Ui 在注册前构造，My Catalog 为空；种类只会出现在 Available。
+  Ui ui(controller);
+  controller.registerNodeType<PickDescriptionTestNode>(
+      "Int", "Math",
+      tg::NodeTypeText{"数学", kEnglishDescription, kChineseDescription, ""});
+  const auto& graphs = controller.getGraphs();
+  UiTestPeer::SetPickCatalogSource(ui, PickCatalogSource::Available);
+
+  ImGuiIO& io = ImGui::GetIO();
+  io.AddMousePosEvent(5.0f, 5.0f);
+  ImGui::NewFrame();
+  ImGui::Begin("Host");
+  ImGui::OpenPopup(kPickNodeKindPopupId);
+  UiTestPeer::ShowPick(ui, graphs);
+  ImGui::End();
+  ImGui::EndFrame();
+
+  ImGuiWindow* popup = FindPopupWindow();
+  ASSERT_NE(popup, nullptr) << "Quick Pick popup should exist";
+
+  const float x = popup->Pos.x + popup->Size.x * 0.5f;
+  ImGuiWindow* tooltip = nullptr;
+  for (float y = popup->Pos.y + 10.0f;
+       y < popup->Pos.y + popup->Size.y; y += 4.0f) {
+    io.AddMousePosEvent(x, y);
+    ImGui::NewFrame();
+    ImGui::Begin("Host");
+    UiTestPeer::ShowPick(ui, graphs);
+    ImGui::End();
+    ImGui::EndFrame();
+    popup = FindPopupWindow();
+    tooltip = FindTooltipWindow();
+    if (tooltip != nullptr) {
+      break;
+    }
+  }
+
+  ASSERT_NE(tooltip, nullptr)
+      << "Available mode should list a kind absent from My Catalog";
 }
 
 TEST(NodeDescription, PanelRendersSelectedNode) {

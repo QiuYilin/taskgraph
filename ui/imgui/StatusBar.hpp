@@ -99,10 +99,15 @@ inline void Ui::ShowStatusBar(
       const std::string& node_name = selected_node->getName();
       const float name_width = ImGui::CalcTextSize(node_name.c_str()).x;
       const float name_x = ImGui::GetWindowContentRegionMax().x - name_width;
-      ImGui::SameLine();
-      ImGui::SetCursorPosX(name_x);
-      ImGui::AlignTextToFramePadding();
-      ImGui::TextUnformatted(node_name.c_str());
+      const float left_end_x =
+          ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
+      // 右侧名字放不下时收起，避免压住左侧工程名、Run 和当前图。
+      if (name_x > left_end_x + ImGui::GetStyle().ItemSpacing.x) {
+        ImGui::SameLine();
+        ImGui::SetCursorPosX(name_x);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(node_name.c_str());
+      }
     }
     // 状态栏顶边 1px，切主题时跟着 statusBar.border 变。
     const ImVec2 status_bar_min = ImGui::GetWindowPos();

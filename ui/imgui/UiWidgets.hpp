@@ -11,6 +11,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // 控件高度按字号的比例表达；宽度仍可用有效像素固定。
@@ -67,6 +68,19 @@ class ScopedStyle {
  private:
   void (*_pop)();
 };
+
+// 悬停说明统一走原生 tooltip：限宽换行，空说明不弹。
+inline void ShowDescriptionTooltip(std::string_view text,
+                                   float wrap_width_epx) {
+  if (text.empty()) {
+    return;
+  }
+  ImGui::BeginTooltip();
+  ImGui::PushTextWrapPos(wrap_width_epx * UiScale());
+  ImGui::TextUnformatted(text.data(), text.data() + text.size());
+  ImGui::PopTextWrapPos();
+  ImGui::EndTooltip();
+}
 
 // 文字动作：标题栏、菜单、Output/Monitor 工具栏共用；占满当前 FrameHeight 并垂直居中。
 inline bool TextAction(const char* label, const WidgetMetrics& metrics,

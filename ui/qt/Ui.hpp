@@ -59,6 +59,7 @@ class CFloatingDockContainer;
 class Ui : public QMainWindow {
  public:
   explicit Ui(tg::Controller& project);
+  Ui(tg::Controller& project, std::string app_config_name);
   ~Ui() override;
 
   void Run();

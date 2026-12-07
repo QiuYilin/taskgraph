@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -10,14 +11,19 @@
 #include <vector>
 
 // Node Catalog 主侧栏：上方 Available 全量来源，下方可编辑的 My Catalog。
-inline constexpr float kCatalogAvailableHeightRatio = 0.42f;
+inline constexpr float kCatalogAvailableMaxHeightRatio = 0.5f;
 inline constexpr float kCatalogMinPaneHeightEpx = 96.0f;
 inline constexpr float kCatalogDropInsertBeforeRatio = 0.5f;
 inline constexpr float kCatalogHintCenterRatio = 0.5f;
+// 分节内容左右留白与行文字缩进；行文字从节标题文字下方再缩一级。
+inline constexpr float kCatalogPanePaddingEpx = 8.0f;
+inline constexpr float kCatalogHintPaddingEpx = 4.0f;
+// 过滤框与列表行同高，避免在窄侧栏里比树行更抢眼。
+inline constexpr float kCatalogFilterHeightRatio = kOutputControlHeightRatio;
 inline constexpr const char* kCatalogDragHintArrow = "\xE2\x86\x93";
 inline constexpr const char* kCatalogDragPayload = "NodeCatalogItem";
-inline constexpr const char* kCatalogNewFolderName = "New Folder";
-inline constexpr int kCatalogFolderNameMaxAttempts = 1000;
+inline constexpr const char* kCatalogNewCategoryName = "New Category";
+inline constexpr int kCatalogCategoryNameMaxAttempts = 1000;
 inline constexpr const char* kCatalogDescriptionPopupIdSuffix =
     "###CatalogEditDescription";
 inline constexpr float kCatalogDescriptionPopupWidthEpx = 420.0f;
@@ -25,28 +31,33 @@ inline constexpr int kCatalogDescriptionLineCount = 6;
 inline constexpr std::size_t kCatalogDescriptionMinCapacity = 256;
 
 inline void Ui::PersistNodeCatalog() {
-  if (!_catalog.Save()) {
-    tg::logError("Save node catalog failed: {}",
-                 NodeCatalog::filePath().string());
+  const std::filesystem::path path =
+      NodeCatalog::filePath(UiSession::configDirectory(_app_config_name));
+  if (!_catalog.SaveTo(path)) {
+    tg::logError("Save node catalog failed: {}", path.string());
   }
 }
 
 inline void Ui::PersistTypeDescriptions() {
-  if (!_type_descriptions.Save()) {
-    tg::logError("Save node type descriptions failed: {}",
-                 NodeTypeDescriptions::filePath().string());
+  const std::filesystem::path path = NodeTypeDescriptions::filePath(
+      UiSession::configDirectory(_app_config_name));
+  if (!_type_descriptions.SaveTo(path)) {
+    tg::logError("Save node type descriptions failed: {}", path.string());
   }
 }
 
 inline void Ui::ShowNodeCatalogSideBar() {
   const float ui_scale = UiScale();
-  const float margin = kSurfaceTextMarginEpx * ui_scale;
   const auto& types = _controller.nodeTypes();
 
+  // 悬停说明统一用原生 tooltip，空说明不弹。
+  const auto show_description_tooltip = [this](const tg::NodeTypeInfo& kind) {
+    ShowDescriptionTooltip(
+        tg::ui::NodeDescriptionText(kind, _type_descriptions),
+        kDescriptionTooltipWrapWidthEpx);
+  };
   const auto selected_folder = [this]() {
-    return _catalog.IsFolder(_catalog_selected_folder)
-               ? _catalog_selected_folder
-               : NodeCatalogPath{};
+    return SelectedCatalogFolder(_catalog, _catalog_focus);
   };
   const auto path_is_prefix = [](const NodeCatalogPath& prefix,
                                  const NodeCatalogPath& path) {
@@ -135,60 +146,132 @@ inline void Ui::ShowNodeCatalogSideBar() {
     PersistNodeCatalog();
     return true;
   };
-  // 目标文件夹被删除或移动后，改名状态不能继续指向旧路径。
+  // 目标分类被删除或移动后，改名状态不能继续指向旧路径。
   if (_catalog_rename_active && !_catalog.IsFolder(_catalog_rename_path)) {
     cancel_rename();
   }
 
-  const ImVec2 start = ImGui::GetCursorScreenPos();
   const ImVec2 avail = ImGui::GetContentRegionAvail();
+  const float pane_padding = kCatalogPanePaddingEpx * ui_scale;
+  const float row_text_indent =
+      (kExplorerTreeBasePaddingEpx + kExplorerTreeChevronBoxEpx) * ui_scale;
+  std::vector<CatalogAvailableRow> available_rows =
+      CollectAvailableRows(types, _catalog_filter);
+  // 折叠的分类只留标题，供高度计算；过滤时忽略折叠状态。
+  const auto visible_available_rows =
+      [this](const std::vector<CatalogAvailableRow>& rows) {
+        std::vector<CatalogAvailableRow> visible;
+        std::string hidden_category;
+        for (const CatalogAvailableRow& row : rows) {
+          if (row.kind == nullptr) {
+            continue;
+          }
+          if (row.header) {
+            const bool collapsed =
+                _catalog_filter.empty() &&
+                _available_collapsed.find(row.kind->category) !=
+                    _available_collapsed.end();
+            hidden_category = collapsed ? row.kind->category : std::string();
+            visible.push_back(row);
+            continue;
+          }
+          if (hidden_category.empty() ||
+              row.kind->category != hidden_category) {
+            visible.push_back(row);
+          }
+        }
+        return visible;
+      };
+  std::vector<CatalogAvailableRow> visible_rows =
+      visible_available_rows(available_rows);
+  // 上方只按内容占高，最多占一半；剩下的高度留给可编辑的 My Catalog。
   const float min_available_height =
       (std::min)(kCatalogMinPaneHeightEpx * ui_scale, avail.y);
+  const float max_available_height =
+      (std::max)(min_available_height,
+                 avail.y * kCatalogAvailableMaxHeightRatio);
+  const float row_height = kExplorerTreeRowHeightEpx * ui_scale;
+  const float filter_height =
+      kCatalogFilterHeightRatio * kBodyFontSizeEpx * ui_scale;
+  const float available_content_height =
+      pane_padding * kFramePaddingSideCount + row_height + filter_height +
+      kCatalogHintPaddingEpx * ui_scale +
+      static_cast<float>(visible_rows.size()) * row_height +
+      (visible_rows.empty() ? row_height : 0.0f);
   const float available_height =
-      (std::max)(min_available_height, avail.y * kCatalogAvailableHeightRatio);
+      std::clamp(available_content_height, min_available_height,
+                 max_available_height);
 
+  // 分节内部不留窗口边距，标题、过滤框和树行共用同一左基准。
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
+                      ImVec2(0.0f, pane_padding));
   // Begin / End：Available 全量来源，只读，可搜索、拖到 My Catalog。
   ImGui::BeginChild("##CatalogAvailable", ImVec2(0.0f, available_height),
-                    true);
-  ImGui::SetCursorScreenPos(ImVec2(start.x + margin, start.y + margin));
-  ImGui::TextUnformatted(tg::ui::Tr("Available"));
-  if (_catalog_filter.capacity() < kFilterMinCapacity) {
-    _catalog_filter.reserve(kFilterMinCapacity);
+                    false);
+  ShowExplorerRow("##CatalogAvailableHeader", tg::ui::Tr("AVAILABLE"), 0,
+                  false, false, false);
+  ImGui::SetCursorPosX(row_text_indent);
+  ImGui::SetNextItemWidth(-pane_padding);
+  // 过滤框在本帧更新缓冲，列表同步重算，高度下一帧再收紧。
+  if (FilterInput("##CatalogFilter", tg::ui::Tr("Type to filter"),
+                  FilterInputState{&_catalog_filter, nullptr,
+                                   kFilterMinCapacity},
+                  WidgetMetrics{kCatalogFilterHeightRatio, 0.0f, false})) {
+    available_rows = CollectAvailableRows(types, _catalog_filter);
+    visible_rows = visible_available_rows(available_rows);
   }
-  const std::size_t filter_buffer_size =
-      _catalog_filter.capacity() + kTextTerminatorSize;
-  ImGui::SetNextItemWidth(-FLT_MIN);
-  ImGui::InputTextWithHint("##CatalogFilter", tg::ui::Tr("Type to filter"),
-                           _catalog_filter.data(), filter_buffer_size,
-                           ImGuiInputTextFlags_CallbackResize,
-                           ResizePropertyText, &_catalog_filter);
-  const std::vector<CatalogAvailableRow> available_rows =
-      CollectAvailableRows(types, _catalog_filter);
-  if (available_rows.empty()) {
+  ImGui::Dummy(ImVec2(0.0f, kCatalogHintPaddingEpx * ui_scale));
+  if (visible_rows.empty()) {
+    ImGui::SetCursorPosX(row_text_indent + kExplorerTreeIndentEpx * ui_scale);
     ImGui::TextDisabled("%s", tg::ui::Tr("No matching kinds"));
   }
+  // 分类收起时跳过该组条目；过滤时忽略折叠，命中项始终可见。
+  std::string hidden_category;
   for (const CatalogAvailableRow& row : available_rows) {
-    if (row.header) {
-      ImGui::TextDisabled("%s",
-                          tg::ui::Tr(tg::ui::NodeCategoryLabel(*row.kind)).c_str());
-      continue;
-    }
     if (row.kind == nullptr) {
       continue;
     }
-    ImGui::PushID(row.kind->type_id.c_str());
-    ImGui::Selectable(row.kind->caption.c_str(), false,
-                      ImGuiSelectableFlags_SpanAllColumns);
-    if (ImGui::IsItemHovered()) {
-      const std::string_view description =
-          tg::ui::NodeDescriptionText(*row.kind, _type_descriptions);
-      // 覆盖为空且内置说明也为空时，不画空 tooltip。
-      if (!description.empty()) {
-        ImGui::SetTooltip("%s", std::string(description).c_str());
+    // 分组标题比条目高一级；用分组首个种类提供稳定 ID。
+    if (row.header) {
+      const bool filtering = !_catalog_filter.empty();
+      bool open =
+          filtering ||
+          _available_collapsed.find(row.kind->category) ==
+              _available_collapsed.end();
+      ImGui::PushID(row.kind->type_id.c_str());
+      const ExplorerRowAction action = ShowExplorerRow(
+          "##CatalogAvailableCategory",
+          tg::ui::Tr(tg::ui::NodeCategoryLabel(*row.kind)).c_str(), 1, false,
+          !filtering, open);
+      ImGui::PopID();
+      if (!filtering && action == ExplorerRowAction::Toggle) {
+        if (open) {
+          _available_collapsed.insert(row.kind->category);
+        } else {
+          _available_collapsed.erase(row.kind->category);
+        }
+        open = !open;
       }
+      hidden_category = open ? std::string() : row.kind->category;
+      continue;
+    }
+    if (!hidden_category.empty() &&
+        row.kind->category == hidden_category) {
+      continue;
+    }
+    ImGui::PushID(row.kind->type_id.c_str());
+    ShowExplorerRow("##CatalogAvailableRow", row.kind->caption.c_str(), 2,
+                    AvailableRowSelected(_catalog_focus, row.kind->type_id),
+                    false, false);
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left) ||
+        ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+      SelectAvailableRow(_catalog_focus, row.kind->type_id);
+    }
+    if (ImGui::IsItemHovered()) {
+      show_description_tooltip(*row.kind);
     }
     begin_available_drag(*row.kind);
-    // 右键加入当前选中文件夹；没有选中就加到根。
+    // 右键加入当前选中分类；没有选中就加到根。
     if (ImGui::BeginPopupContextItem("CatalogAvailableContext")) {
       if (ImGui::MenuItem(tg::ui::Tr("Add to My Catalog"))) {
         const NodeCatalogPath parent = selected_folder();
@@ -202,8 +285,11 @@ inline void Ui::ShowNodeCatalogSideBar() {
     ImGui::PopID();
   }
   ImGui::EndChild();
+  ImGui::PopStyleVar();
 
-  ImGui::Spacing();
+  // 拖拽提示放在两段之间的独立带里，用上下分隔线夹住。
+  ImGui::Separator();
+  ImGui::Dummy(ImVec2(0.0f, kCatalogHintPaddingEpx * ui_scale));
   const std::string drag_hint =
       std::string(kCatalogDragHintArrow) + "  " +
       tg::ui::Tr("Drag into My Catalog");
@@ -215,17 +301,23 @@ inline void Ui::ShowNodeCatalogSideBar() {
                          (hint_avail - hint_width) * kCatalogHintCenterRatio);
   }
   ImGui::TextDisabled("%s", drag_hint.c_str());
+  ImGui::Dummy(ImVec2(0.0f, kCatalogHintPaddingEpx * ui_scale));
   ImGui::Separator();
-  ImGui::Spacing();
+  ImGui::Dummy(ImVec2(0.0f, kCatalogHintPaddingEpx * ui_scale));
 
-  // Begin / End：My Catalog 树，支持文件夹、条目、拖动排序和右键菜单。
-  ImGui::BeginChild("##CatalogMy", ImVec2(0.0f, 0.0f), true);
-  if (ImGui::Selectable(tg::ui::Tr("My Catalog"))) {
-    _catalog_selected_folder.clear();
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
+                      ImVec2(0.0f, pane_padding));
+  // Begin / End：My Catalog 树，支持分类、条目、拖动排序和右键菜单。
+  ImGui::BeginChild("##CatalogMy", ImVec2(0.0f, 0.0f), false);
+  // 节标题同时是根行：点它清掉 MY CATALOG 选中，拖到它是加到根。
+  const ExplorerRowAction root_action = ShowExplorerRow(
+      "##CatalogRootRow", tg::ui::Tr("MY CATALOG"), 0, false, false, false);
+  if (root_action == ExplorerRowAction::Activate) {
+    ClearMyCatalogSelection(_catalog_focus);
   }
   set_drop_target({}, _catalog.items().size());
   if (ImGui::BeginPopupContextItem("CatalogRootContext")) {
-    if (ImGui::MenuItem(tg::ui::Tr("+ Folder"))) {
+    if (ImGui::MenuItem(tg::ui::Tr("+ Category"))) {
       _catalog_pending_folder.active = true;
       _catalog_pending_folder.parent.clear();
     }
@@ -245,7 +337,7 @@ inline void Ui::ShowNodeCatalogSideBar() {
       ImGui::PushID(path_key.c_str());
 
       if (item.kind == CatalogItem::Kind::Folder) {
-        // 正在改名的文件夹画输入框，其它动作等提交后再走。
+        // 正在改名的分类画输入框，其它动作等提交后再走。
         if (_catalog_rename_active && _catalog_rename_path == path) {
           const float indent =
               (kExplorerTreeBasePaddingEpx +
@@ -270,7 +362,7 @@ inline void Ui::ShowNodeCatalogSideBar() {
           const bool item_focused = ImGui::IsItemFocused();
           const bool item_hovered = ImGui::IsItemHovered();
           PopExplorerRenameStyle();
-          // Esc 取消，不改文件夹名。
+          // Esc 取消，不改分类名。
           if (item_focused && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             cancel_rename();
           } else if (enter_pressed) {
@@ -278,7 +370,7 @@ inline void Ui::ShowNodeCatalogSideBar() {
               _catalog_rename_focus = true;
             } else if (!commit_rename() && (item_hovered || item_focused)) {
               ImGui::SetTooltip(
-                  "%s", tg::ui::Tr("Name already exists in this folder"));
+                  "%s", tg::ui::Tr("Name already exists in this category"));
             }
           } else if (ImGui::IsItemDeactivatedAfterEdit()) {
             if (!commit_rename()) {
@@ -295,19 +387,21 @@ inline void Ui::ShowNodeCatalogSideBar() {
             tg::ui::NodeCatalogFolderLabel(item.name, types);
         const ExplorerRowAction action = ShowExplorerRow(
             "##CatalogFolderRow", folder_label.c_str(), depth,
-            _catalog_selected_folder == path, true, open);
-        // 点箭头只展开/收起，点行名选中文件夹。
+            CatalogFolderRowSelected(_catalog_focus, path), true, open);
+        const bool right_clicked =
+            ImGui::IsItemClicked(ImGuiMouseButton_Right);
+        // 点箭头只展开/收起，点行名或右键整行选中分类。
         if (action == ExplorerRowAction::Toggle) {
           if (open) {
             _catalog_collapsed.insert(path_key);
           } else {
             _catalog_collapsed.erase(path_key);
           }
-        } else if (action == ExplorerRowAction::Activate) {
-          _catalog_selected_folder = path;
+        } else if (action == ExplorerRowAction::Activate || right_clicked) {
+          SelectCatalogFolder(_catalog_focus, path);
         }
         begin_catalog_drag(item, path);
-        // 上半行插入到文件夹前面，下半行放进文件夹里。
+        // 上半行插入到分类前面，下半行放进分类里。
         const ImVec2 row_min = ImGui::GetItemRectMin();
         const ImVec2 row_max = ImGui::GetItemRectMax();
         const bool insert_before =
@@ -316,7 +410,7 @@ inline void Ui::ShowNodeCatalogSideBar() {
         set_drop_target(insert_before ? parent_path : path,
                         insert_before ? index : item.items.size());
         if (ImGui::BeginPopupContextItem("CatalogFolderContext")) {
-          if (ImGui::MenuItem(tg::ui::Tr("+ Folder"))) {
+          if (ImGui::MenuItem(tg::ui::Tr("+ Category"))) {
             _catalog_pending_folder.active = true;
             _catalog_pending_folder.parent = path;
             _catalog_collapsed.erase(path_key);
@@ -341,19 +435,16 @@ inline void Ui::ShowNodeCatalogSideBar() {
           kind != nullptr
               ? kind->caption
               : item.type_id + " (" + tg::ui::Tr("Missing kind") + ")";
-      ShowExplorerRow("##CatalogNodeRow", label.c_str(), depth, false, false,
-                      false);
-      // 选中节点条目时，后续添加落到它所在的文件夹。
-      if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
-        _catalog_selected_folder = parent_path;
+      ShowExplorerRow("##CatalogNodeRow", label.c_str(), depth,
+                      CatalogNodeRowSelected(_catalog_focus, item.type_id),
+                      false, false);
+      // 左键或右键都选中节点条目；后续添加落到它所在的分类。
+      if (ImGui::IsItemClicked(ImGuiMouseButton_Left) ||
+          ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+        SelectCatalogNode(_catalog_focus, item.type_id, parent_path);
       }
       if (kind != nullptr && ImGui::IsItemHovered()) {
-        const std::string_view description =
-            tg::ui::NodeDescriptionText(*kind, _type_descriptions);
-        // 没有说明文字时不画空 tooltip。
-        if (!description.empty()) {
-          ImGui::SetTooltip("%s", std::string(description).c_str());
-        }
+        show_description_tooltip(*kind);
       }
       begin_catalog_drag(item, path);
       const ImVec2 row_min = ImGui::GetItemRectMin();
@@ -385,26 +476,29 @@ inline void Ui::ShowNodeCatalogSideBar() {
   draw_items(_catalog.items(), {}, 1);
 
   if (_catalog.items().empty()) {
+    ImGui::SetCursorPosX(row_text_indent + kExplorerTreeIndentEpx * ui_scale);
     ImGui::TextDisabled("%s", tg::ui::Tr("My Catalog is empty"));
+    ImGui::SetCursorPosX(row_text_indent + kExplorerTreeIndentEpx * ui_scale);
     ImGui::TextDisabled("%s", tg::ui::Tr("Add node kinds in Node Catalog"));
   }
   ImGui::EndChild();
+  ImGui::PopStyleVar();
 
   bool catalog_changed = false;
   if (_catalog_pending_folder.active) {
     NodeCatalogPath parent = _catalog_pending_folder.parent;
-    // 目标文件夹可能已被本轮删除，失效就退回根。
+    // 目标分类可能已被本轮删除，失效就退回根。
     if (!parent.empty() && !_catalog.IsFolder(parent)) {
       parent.clear();
     }
-    std::string name = kCatalogNewFolderName;
+    std::string name = tg::ui::Tr(kCatalogNewCategoryName);
     bool added = false;
-    for (int suffix = 1; suffix <= kCatalogFolderNameMaxAttempts; ++suffix) {
+    for (int suffix = 1; suffix <= kCatalogCategoryNameMaxAttempts; ++suffix) {
       if (_catalog.AddFolder(parent, name)) {
         added = true;
         break;
       }
-      name = std::string(kCatalogNewFolderName) + " " +
+      name = std::string(tg::ui::Tr(kCatalogNewCategoryName)) + " " +
              std::to_string(suffix + 1);
     }
     if (added) {
@@ -415,7 +509,7 @@ inline void Ui::ShowNodeCatalogSideBar() {
         const CatalogItem* parent_item = _catalog.ItemAt(parent);
         new_path.push_back(parent_item->items.size() - 1u);
       }
-      _catalog_selected_folder = new_path;
+      SelectCatalogFolder(_catalog_focus, new_path);
       _catalog_collapsed.erase(NodeCatalogPathKey(parent));
       _catalog_collapsed.erase(NodeCatalogPathKey(new_path));
       start_rename(new_path, name);
@@ -451,18 +545,16 @@ inline void Ui::ShowNodeCatalogSideBar() {
               : _catalog.RemoveNode(item->type_id);
       if (removed) {
         catalog_changed = true;
-        // 选中的文件夹在删除范围内时退回根。
-        if (path_is_prefix(path, _catalog_selected_folder)) {
-          _catalog_selected_folder.clear();
+        // 选中项在删除范围内时退回根。
+        if (path_is_prefix(path, _catalog_focus.selected_folder)) {
+          ClearMyCatalogSelection(_catalog_focus);
         }
         _catalog_collapsed.erase(NodeCatalogPathKey(path));
       }
     }
     _catalog_pending_remove.reset();
   }
-  if (!_catalog.IsFolder(_catalog_selected_folder)) {
-    _catalog_selected_folder.clear();
-  }
+  SyncCatalogFocus(_catalog_focus, _catalog);
   if (catalog_changed) {
     PersistNodeCatalog();
   }

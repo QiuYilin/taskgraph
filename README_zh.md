@@ -144,6 +144,8 @@ int main() {
 
 仍用同一个 `tg::Controller`：在 **core** 上登记种类并打开工程，再套上 `Ui` 调用 `Run()`，得到工作台。两个后端共用同一份 core 和模型；两边的交互细节都在 [`docs/ui.md`](docs/ui.md)。工作台里的 Run 只启动当前图并立刻回到事件循环。`tryRun` 仍会等到这张图结束。一张图还在跑时不能改它；其它图可以同时跑。节点一算完，下一次绘制就能在 Monitor 里看到它的输出。
 
+`Ui` 的第二个构造参数是应用名，决定 `session.json` 和节点目录所在的应用用户目录；不传时用 `taskgraph`。示例分别传 `simple-ui` / `simple-qt`，下游应用应传自己的产品名，不要共用示例数据。
+
 ![simple-ui 示例界面（imgui 版）](docs/images/simple-ui.png)
 
 ### ImGui 版

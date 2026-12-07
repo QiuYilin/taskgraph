@@ -1,38 +1,45 @@
 #pragma once
 
+#include "ExplorerRow.hpp"
 #include "I18n.hpp"
 #include "NodeHelp.hpp"
 #include "ThemeStyle.hpp"
 #include "UiScale.hpp"
 
-#include <algorithm>
 #include <string>
 
 // 节点种类弹窗。在主侧栏窗口的 ID 栈里 BeginPopup。
 
-// 节点种类选择浮层：过滤框与紧凑整行 Selectable；悬停行只记录说明，
-// 真正的浮窗在 PostRender 里画，避免嵌进主侧栏或 popup 栈。
+// 节点种类选择浮层：过滤框与紧凑整行 Selectable；悬停行用原生 tooltip 显示说明。
 inline void Ui::ShowPickNodeKindPopup(
     const std::vector<std::shared_ptr<tg::Graph>>& graphs) {
   const float ui_scale = UiScale();
-  // 每帧先清空；下面命中悬停再写回。
-  _pick_description_open = false;
   ImGui::SetNextWindowSizeConstraints(
       ImVec2(kPickNodeKindMinWidthEpx * ui_scale, 0.0f),
       ImVec2(FLT_MAX, FLT_MAX));
 
-  // 悬停说明与 Quick Pick 的矩形要留给 PostRender。
-  bool hovered = false;
-  std::string hovered_caption;
-  std::string hovered_description;
-  ImVec2 hovered_row_min{};
-  ImVec2 popup_pos{};
-  ImVec2 popup_size{};
-  const ImGuiViewport* popup_viewport = nullptr;
-
   PushQuickPickStyle();
   const bool popup_open = ImGui::BeginPopup(kPickNodeKindPopupId);
   if (popup_open) {
+    const auto set_catalog_source = [this](PickCatalogSource source) {
+      if (_focus.pick_catalog_source() == source) {
+        return;
+      }
+      _focus.pick_catalog_source() = source;
+      PersistSession();
+    };
+    if (TextAction(tg::ui::Tr("Available"), WidgetMetrics{},
+                   _focus.pick_catalog_source() ==
+                       PickCatalogSource::Available)) {
+      set_catalog_source(PickCatalogSource::Available);
+    }
+    ImGui::SameLine();
+    if (TextAction(tg::ui::Tr("My Catalog"), WidgetMetrics{},
+                   _focus.pick_catalog_source() ==
+                       PickCatalogSource::MyCatalog)) {
+      set_catalog_source(PickCatalogSource::MyCatalog);
+    }
+    ImGui::Separator();
     if (_focus.pick_filter_focus()) {
       ImGui::SetKeyboardFocusHere();
       _focus.pick_filter_focus() = false;
@@ -50,148 +57,150 @@ inline void Ui::ShowPickNodeKindPopup(
         ImGuiInputTextFlags_CallbackResize, ResizePropertyText,
         &_focus.pick_filter());
     ImGui::Separator();
-    const std::vector<CatalogPickerRow> rows =
-        CollectPickerRows(_catalog, _controller.nodeTypes(),
-                          _focus.pick_filter());
-    for (const CatalogPickerRow& row : rows) {
-      // 文件夹标题只是分组；空文件夹也保留，和 My Catalog 的树一致。
-      if (row.header) {
-        const std::string folder_label = tg::ui::NodeCatalogFolderLabel(
-            row.folder_name, _controller.nodeTypes());
-        ImGui::TextDisabled("%s",
-                            tg::ui::Tr(folder_label).c_str());
-        continue;
+    const bool filtering = !_focus.pick_filter().empty();
+    // 种类行共用：画一行、悬停显示说明、选中后只进入落点。
+    const auto show_kind_row = [&](const char* id, const tg::NodeTypeInfo& kind,
+                                   int depth) {
+      ImGui::PushID(kind.type_id.c_str());
+      const ExplorerRowAction action =
+          ShowExplorerRow(id, kind.caption.c_str(), depth, false, false, false);
+      const ImVec2 row_min = ImGui::GetItemRectMin();
+      const ImVec2 row_max = ImGui::GetItemRectMax();
+      // 过滤框持有 ActiveId，IsItemHovered 会把它当阻塞；
+      // 这里按矩形判断悬停，说明仍交给原生 tooltip 定位。
+      if (action == ExplorerRowAction::None &&
+          ImGui::IsMouseHoveringRect(row_min, row_max)) {
+        ShowDescriptionTooltip(
+            tg::ui::NodeDescriptionText(kind, _type_descriptions),
+            kDescriptionTooltipWrapWidthEpx);
       }
-      // 失效 type_id 只显示结构，不进入落点。
-      if (row.missing) {
-        ImGui::TextDisabled("%s (%s)", row.type_id.c_str(),
-                            tg::ui::Tr("Missing kind"));
-        continue;
-      }
-      const tg::NodeTypeInfo* kind = row.kind;
-      if (kind == nullptr) {
-        continue;
-      }
-      if (!ImGui::Selectable(kind->caption.c_str(), false,
-                             ImGuiSelectableFlags_SpanAllColumns)) {
-        // 过滤框持有 ActiveId，IsItemHovered 会把它当阻塞；
-        // 这里只判断鼠标是否在本行矩形内，弹窗本身已是最上层。
-        const ImVec2 row_min = ImGui::GetItemRectMin();
-        const ImVec2 row_max = ImGui::GetItemRectMax();
-        if (ImGui::IsMouseHoveringRect(row_min, row_max)) {
-          hovered = true;
-          hovered_caption = kind->caption;
-          hovered_description =
-              std::string(tg::ui::NodeDescriptionText(*kind, _type_descriptions));
-          hovered_row_min = row_min;
+      if (action == ExplorerRowAction::Activate) {
+        if (ArmPickedNodeKind(graphs, _focus, kind.type_id, kind.caption)) {
+          _armed_placement_waits_for_release = true;
         }
-        continue;
+        ImGui::CloseCurrentPopup();
       }
-      // 目录条目只引用 type_id；选中的仍是注册表里的真实种类。
-      if (ArmPickedNodeKind(graphs, _focus, kind->type_id, kind->caption)) {
-        _armed_placement_waits_for_release = true;
+      ImGui::PopID();
+    };
+    if (_focus.pick_catalog_source() == PickCatalogSource::Available) {
+      const std::vector<CatalogAvailableRow> rows =
+          CollectAvailableRows(_controller.nodeTypes(), _focus.pick_filter());
+      // 分类标题折叠时跳过该组条目；过滤时忽略折叠，命中项始终可见。
+      std::string hidden_category;
+      for (const CatalogAvailableRow& row : rows) {
+        if (row.kind == nullptr) {
+          continue;
+        }
+        // 分类标题也是树的父行；收起后只留标题。
+        if (row.header) {
+          const std::string category = row.kind->category;
+          bool open =
+              filtering ||
+              _available_collapsed.find(category) ==
+                  _available_collapsed.end();
+          ImGui::PushID(category.c_str());
+          const ExplorerRowAction action = ShowExplorerRow(
+              "##PickNodeKindAvailableCategory",
+              tg::ui::Tr(tg::ui::NodeCategoryLabel(*row.kind)).c_str(), 0,
+              false, !filtering, open);
+          ImGui::PopID();
+          // 过滤时不画 chevron，也不改折叠状态。
+          if (!filtering && action == ExplorerRowAction::Toggle) {
+            if (open) {
+              _available_collapsed.insert(category);
+            } else {
+              _available_collapsed.erase(category);
+            }
+            open = !open;
+          }
+          hidden_category = open ? std::string() : category;
+          continue;
+        }
+        if (!hidden_category.empty() &&
+            row.kind->category == hidden_category) {
+          continue;
+        }
+        show_kind_row("##PickNodeKindAvailableRow", *row.kind,
+                      row.kind->category.empty() ? 0 : 1);
       }
-      ImGui::CloseCurrentPopup();
+      if (rows.empty()) {
+        // 没有已注册种类或过滤无命中。
+        if (_focus.pick_filter().empty()) {
+          ImGui::TextDisabled("%s", tg::ui::Tr("No node kinds available"));
+        } else {
+          ImGui::TextDisabled("%s", tg::ui::Tr(kPickNodeKindEmptyLabel));
+        }
+      }
+    } else {
+      const std::vector<CatalogPickerRow> rows =
+          CollectPickerRows(_catalog, _controller.nodeTypes(),
+                            _focus.pick_filter());
+      // 收起父目录后跳过整棵子树；过滤时忽略折叠状态，保证命中项可见。
+      int hidden_below_depth = -1;
+      for (const CatalogPickerRow& row : rows) {
+        if (hidden_below_depth >= 0) {
+          if (row.depth > hidden_below_depth) {
+            continue;
+          }
+          hidden_below_depth = -1;
+        }
+        // 分类标题也是树的父行；空分类仍保留标题。
+        if (row.header) {
+          const std::string folder_label = tg::ui::NodeCatalogFolderLabel(
+              row.folder_name, _controller.nodeTypes());
+          const std::string path_key = NodeCatalogPathKey(row.folder_path);
+          bool open =
+              filtering ||
+              _pick_collapsed.find(path_key) == _pick_collapsed.end();
+          ImGui::PushID(path_key.c_str());
+          const ExplorerRowAction action = ShowExplorerRow(
+              "##PickNodeKindFolder", tg::ui::Tr(folder_label).c_str(),
+              row.depth, false, !filtering, open);
+          ImGui::PopID();
+          // 过滤时没有 chevron，也不改折叠状态。
+          if (!filtering && action == ExplorerRowAction::Toggle) {
+            if (open) {
+              _pick_collapsed.insert(path_key);
+            } else {
+              _pick_collapsed.erase(path_key);
+            }
+            open = !open;
+          }
+          if (!open) {
+            hidden_below_depth = row.depth;
+          }
+          continue;
+        }
+        // 失效 type_id 只显示结构，不进入落点；保留树缩进。
+        if (row.missing) {
+          const float indent =
+              (kExplorerTreeBasePaddingEpx +
+               static_cast<float>(row.depth) * kExplorerTreeIndentEpx +
+               kExplorerTreeChevronBoxEpx) *
+              ui_scale;
+          ImGui::SetCursorPosX(ImGui::GetCursorPosX() + indent);
+          ImGui::TextDisabled("%s (%s)", row.type_id.c_str(),
+                              tg::ui::Tr("Missing kind"));
+          continue;
+        }
+        const tg::NodeTypeInfo* kind = row.kind;
+        if (kind == nullptr) {
+          continue;
+        }
+        show_kind_row("##PickNodeKindRow", *kind, row.depth);
+      }
+      if (rows.empty()) {
+        // 没有过滤时提示目录为空，并指向 Available 的添加入口。
+        if (_focus.pick_filter().empty()) {
+          ImGui::TextDisabled("%s", tg::ui::Tr("My Catalog is empty"));
+          ImGui::TextDisabled("%s",
+                              tg::ui::Tr("Add node kinds in Node Catalog"));
+        } else {
+          ImGui::TextDisabled("%s", tg::ui::Tr(kPickNodeKindEmptyLabel));
+        }
+      }
     }
-    if (rows.empty()) {
-      // 没有过滤时提示目录为空，并指向 Available 的添加入口。
-      if (_focus.pick_filter().empty()) {
-        ImGui::TextDisabled("%s", tg::ui::Tr("My Catalog is empty"));
-        ImGui::TextDisabled("%s",
-                            tg::ui::Tr("Add node kinds in Node Catalog"));
-      } else {
-        ImGui::TextDisabled("%s", tg::ui::Tr(kPickNodeKindEmptyLabel));
-      }
-    }
-    popup_pos = ImGui::GetWindowPos();
-    popup_size = ImGui::GetWindowSize();
-    popup_viewport = ImGui::GetWindowViewport();
     ImGui::EndPopup();
   }
-  PopQuickPickStyle();
-
-  // 离开列表行或 Quick Pick 关闭时都不留下说明。
-  if (!popup_open || !hovered || popup_viewport == nullptr) {
-    return;
-  }
-  _pick_description_open = true;
-  _pick_description_frame = ImGui::GetFrameCount();
-  _pick_description_caption = std::move(hovered_caption);
-  _pick_description_text = std::move(hovered_description);
-  _pick_description_row_min = hovered_row_min;
-  _pick_description_popup_pos = popup_pos;
-  _pick_description_popup_size = popup_size;
-  _pick_description_work_pos = popup_viewport->WorkPos;
-  _pick_description_work_size = popup_viewport->WorkSize;
-  _pick_description_viewport_id = popup_viewport->ID;
-}
-
-// 由 PostRender 在最外层调用：Quick Pick 行右侧的只读说明浮窗。
-inline void Ui::ShowPickNodeDescriptionWindow() {
-  if (!_pick_description_open ||
-      _pick_description_frame != ImGui::GetFrameCount()) {
-    return;
-  }
-  const float ui_scale = UiScale();
-  const ImGuiStyle& style = ImGui::GetStyle();
-  const ImVec2 work_pos = _pick_description_work_pos;
-  const ImVec2 work_size = _pick_description_work_size;
-  const float gap = kPickNodeKindDescriptionGapEpx * ui_scale;
-  const float width =
-      (std::min)(kPickNodeKindDescriptionWidthEpx * ui_scale, work_size.x);
-  const std::string wrap_text =
-      _pick_description_text.empty()
-          ? std::string(tg::ui::Tr("No description available"))
-          : _pick_description_text;
-  const float wrap_width = width - style.WindowPadding.x * 2.0f;
-  const float description_height =
-      ImGui::CalcTextSize(wrap_text.c_str(), nullptr, false, wrap_width).y;
-  const float estimated_height = description_height +
-                                 style.WindowPadding.y * 2.0f +
-                                 ImGui::GetTextLineHeight() +
-                                 style.ItemSpacing.y * 2.0f + 1.0f;
-
-  // 右侧放不下就翻到左边，再夹进工作区。
-  float x = _pick_description_popup_pos.x + _pick_description_popup_size.x + gap;
-  if (x + width > work_pos.x + work_size.x) {
-    x = _pick_description_popup_pos.x - gap - width;
-  }
-  const float max_x = (std::max)(work_pos.x, work_pos.x + work_size.x - width);
-  x = std::clamp(x, work_pos.x, max_x);
-  const float max_y =
-      (std::max)(work_pos.y, work_pos.y + work_size.y - estimated_height);
-  const float y =
-      std::clamp(_pick_description_row_min.y, work_pos.y, max_y);
-
-  if (_pick_description_viewport_id != 0) {
-    ImGui::SetNextWindowViewport(_pick_description_viewport_id);
-  }
-  ImGui::SetNextWindowPos(ImVec2(x, y), ImGuiCond_Always);
-  ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0.0f),
-                                      ImVec2(width, FLT_MAX));
-  // NoInputs / NoFocusOnAppearing / NoNav 已保证不抢焦点；
-  // 不能加 NoBringToFrontOnFocus，那会把窗口 push_front 画在最底层。
-  const ImGuiWindowFlags flags =
-      ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoInputs |
-      ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
-      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |
-      ImGuiWindowFlags_AlwaysAutoResize;
-  PushQuickPickStyle();
-  ImGui::PushStyleColor(ImGuiCol_WindowBg,
-                        ImGui::GetStyleColorVec4(ImGuiCol_PopupBg));
-  ImGui::PushStyleColor(
-      ImGuiCol_Border,
-      ToImVec4(theme_detail::CurrentTokens().menu_border));
-  ImGui::PushStyleColor(
-      ImGuiCol_Text,
-      ToImVec4(theme_detail::CurrentTokens().description_foreground));
-  // Begin / End：Quick Pick 右侧只读说明浮窗；稳定 ID 固定。
-  if (ImGui::Begin("###PickNodeKindDescription", nullptr, flags)) {
-    ImGui::TextUnformatted(_pick_description_caption.c_str());
-    ImGui::Separator();
-    ImGui::TextWrapped("%s", wrap_text.c_str());
-  }
-  ImGui::End();
-  ImGui::PopStyleColor(3);
   PopQuickPickStyle();
 }

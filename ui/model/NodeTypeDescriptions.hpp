@@ -29,7 +29,13 @@ class NodeTypeDescriptions {
   static constexpr const char* kKeyDescriptions = "descriptions";
 
   static std::filesystem::path filePath() {
-    return UiSession::configDirectory() / kFileName;
+    return filePath(UiSession::configDirectory());
+  }
+
+  /** \brief 某个应用配置目录下的说明覆盖文件路径。 */
+  static std::filesystem::path filePath(
+      const std::filesystem::path& config_directory) {
+    return config_directory / kFileName;
   }
 
   /** \brief 读用户覆盖文件；不存在或损坏时返回空表。
@@ -37,7 +43,13 @@ class NodeTypeDescriptions {
    *  文件不存在不立即创建；文件存在但读不了时保留原文件，等用户第一次编辑再保存。
    */
   static NodeTypeDescriptions LoadOrCreate() {
-    const std::filesystem::path path = filePath();
+    return LoadOrCreate(UiSession::configDirectory());
+  }
+
+  /** \brief 按指定应用配置目录读说明覆盖文件。 */
+  static NodeTypeDescriptions LoadOrCreate(
+      const std::filesystem::path& config_directory) {
+    const std::filesystem::path path = filePath(config_directory);
     if (const std::optional<NodeTypeDescriptions> loaded = LoadFrom(path)) {
       return *loaded;
     }

@@ -7,6 +7,7 @@
 #include <fstream>
 #include <map>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -30,7 +31,7 @@ struct MonitorWindowRecord {
 /** \brief 会话 Facade：读写用户配置目录下的 session.json（Recent / 上次工程 / 打开的图）。 */
 struct UiSession {
   static constexpr std::size_t kMaxRecentRoots = 10;
-  static constexpr const char* kAppConfigDirName = "taskgraph";
+  static constexpr const char* kDefaultAppConfigName = "taskgraph";
   static constexpr const char* kSessionFileName = "session.json";
   static constexpr const char* kJsonKeyRecentRoots = "recent_roots";
   static constexpr const char* kJsonKeyLastRoot = "last_root";
@@ -49,6 +50,9 @@ struct UiSession {
   static constexpr const char* kJsonKeyLastBrowseDir = "last_browse_dir";
   static constexpr const char* kJsonKeyThemeId = "theme_id";
   static constexpr const char* kJsonKeyUiLanguage = "ui_language";
+  static constexpr const char* kJsonKeyPickCatalogSource = "pick_catalog_source";
+  static constexpr const char* kPickCatalogSourceMyCatalog = "my_catalog";
+  static constexpr const char* kPickCatalogSourceAvailable = "available";
   static constexpr const char* kEnvAppData = "APPDATA";
   static constexpr const char* kEnvXdgConfigHome = "XDG_CONFIG_HOME";
   static constexpr const char* kEnvHome = "HOME";
@@ -85,6 +89,8 @@ struct UiSession {
   std::string theme_id;
   /** \brief ImGui 界面语言 id；"en" / "zh"。 */
   std::string ui_language = "en";
+  /** \brief Quick Pick 上次使用的目录来源；未知值按 My Catalog 处理。 */
+  std::string pick_catalog_source = kPickCatalogSourceMyCatalog;
 
   /** \brief 测试用：非空则 configDirectory / session 读写都走该目录。 */
   static std::filesystem::path& configDirectoryOverride() {
@@ -98,41 +104,53 @@ struct UiSession {
 
   static void clearConfigDirectoryOverride() { configDirectoryOverride().clear(); }
 
-  static std::filesystem::path configDirectory() {
+  /** \brief 某个应用自己的用户配置目录。
+   *
+   *  应用名必须是单个路径段；空、`.`、`..` 或带路径分隔符时回退到
+   *  kDefaultAppConfigName。测试 override 仍然最优先。
+   *
+   *  \param[in] app_name 应用名，决定用户配置目录的最后一段。
+   *  \return 该应用的配置目录。
+   */
+  static std::filesystem::path configDirectory(
+      std::string_view app_name = kDefaultAppConfigName) {
     if (!configDirectoryOverride().empty()) {
       return configDirectoryOverride();
     }
+    const std::string directory_name = SanitizedAppConfigName(app_name);
 #if defined(_WIN32)
     if (const char* app_data = std::getenv(kEnvAppData);
         app_data != nullptr && app_data[0] != '\0') {
-      return std::filesystem::path(app_data) / kAppConfigDirName;
+      return std::filesystem::path(app_data) / directory_name;
     }
 #elif defined(__APPLE__)
     if (const char* home = std::getenv(kEnvHome);
         home != nullptr && home[0] != '\0') {
       return std::filesystem::path(home) / kMacOsApplicationSupportRelative /
-             kAppConfigDirName;
+             directory_name;
     }
 #else
     if (const char* xdg = std::getenv(kEnvXdgConfigHome);
         xdg != nullptr && xdg[0] != '\0') {
-      return std::filesystem::path(xdg) / kAppConfigDirName;
+      return std::filesystem::path(xdg) / directory_name;
     }
     if (const char* home = std::getenv(kEnvHome);
         home != nullptr && home[0] != '\0') {
-      return std::filesystem::path(home) / kLinuxConfigDirName / kAppConfigDirName;
+      return std::filesystem::path(home) / kLinuxConfigDirName / directory_name;
     }
 #endif
-    return std::filesystem::path(kAppConfigDirName);
+    return std::filesystem::path(directory_name);
   }
 
-  static std::filesystem::path sessionFilePath() {
-    return configDirectory() / kSessionFileName;
+  static std::filesystem::path sessionFilePath(
+      std::string_view app_name = kDefaultAppConfigName) {
+    return configDirectory(app_name) / kSessionFileName;
   }
 
-  static UiSession load() {
+  static UiSession load(std::string_view app_name = kDefaultAppConfigName) {
     UiSession session;
-    const std::filesystem::path path = sessionFilePath();
+    session._config_directory = configDirectory(app_name);
+    const std::filesystem::path path = sessionFilePath(app_name);
     std::ifstream input(path);
     if (!input) {
       return session;
@@ -274,12 +292,24 @@ struct UiSession {
       session.ui_language =
           document.at(kJsonKeyUiLanguage).get<std::string>();
     }
+    if (document.contains(kJsonKeyPickCatalogSource) &&
+        document.at(kJsonKeyPickCatalogSource).is_string()) {
+      const std::string source =
+          document.at(kJsonKeyPickCatalogSource).get<std::string>();
+      // 旧 session 或手改值不认识时保留默认 My Catalog。
+      if (source == kPickCatalogSourceMyCatalog ||
+          source == kPickCatalogSourceAvailable) {
+        session.pick_catalog_source = source;
+      }
+    }
     return session;
   }
 
   bool save() const {
+    const std::filesystem::path directory =
+        _config_directory.empty() ? configDirectory() : _config_directory;
     std::error_code error;
-    std::filesystem::create_directories(configDirectory(), error);
+    std::filesystem::create_directories(directory, error);
     if (error) {
       return false;
     }
@@ -313,7 +343,8 @@ struct UiSession {
     document[kJsonKeyLastBrowseDir] = last_browse_dir;
     document[kJsonKeyThemeId] = theme_id;
     document[kJsonKeyUiLanguage] = ui_language;
-    std::ofstream output(sessionFilePath(), std::ios::trunc);
+    document[kJsonKeyPickCatalogSource] = pick_catalog_source;
+    std::ofstream output(directory / kSessionFileName, std::ios::trunc);
     if (!output) {
       return false;
     }
@@ -348,4 +379,16 @@ struct UiSession {
       last_root.clear();
     }
   }
+
+ private:
+  static std::string SanitizedAppConfigName(std::string_view app_name) {
+    // 应用名只允许一个路径段，避免把用户目录指到别处。
+    if (app_name.empty() || app_name == "." || app_name == ".." ||
+        app_name.find_first_of("/\\:") != std::string_view::npos) {
+      return kDefaultAppConfigName;
+    }
+    return std::string(app_name);
+  }
+
+  std::filesystem::path _config_directory;
 };
