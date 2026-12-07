@@ -11,6 +11,7 @@
 # i18n_test：中英文切换、后注册覆盖与窗口稳定 ID。
 # node_description_test：Quick Pick 悬停说明窗与右键说明窗可缩放。
 # node_catalog_test：节点目录默认生成、读写、失效 type_id、操作与筛选。
+# node_catalog_focus_test：Node Catalog 左右键焦点与右键菜单路由。
 # node_type_descriptions_test：用户覆盖节点类型说明的读写与解析。
 # window_buttons_test：各停靠窗口 / 编辑区页签的标题栏和关闭按钮仍在。
 
@@ -78,6 +79,10 @@ taskgraph_add_ui_gtest(node_description_test)
 add_executable(node_catalog_test node_catalog_test.cpp)
 target_link_libraries(node_catalog_test PRIVATE taskgraph::Core taskgraph::UiModel)
 taskgraph_add_ui_gtest(node_catalog_test)
+
+add_executable(node_catalog_focus_test node_catalog_focus_test.cpp)
+target_link_libraries(node_catalog_focus_test PRIVATE taskgraph::Core taskgraph::Ui)
+taskgraph_add_ui_gtest(node_catalog_focus_test)
 
 add_executable(node_type_descriptions_test node_type_descriptions_test.cpp)
 target_link_libraries(node_type_descriptions_test PRIVATE taskgraph::UiModel)

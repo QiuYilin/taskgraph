@@ -2,9 +2,9 @@
 
 `Ui::Run()` 打开一套工作台，两个后端共用 core 与 `ui/model`。ImGui 版的界面文案可在运行时切换 **English / 中文**；Qt 版仍为英文。本文先写 **ImGui 版**（默认后端，运行在 Hello ImGui 上），再写 **Qt 版**。
 
-工程是目录：`project.json`、`graphs/`、`assets/`。工程内路径存相对路径；业务会话在用户配置目录的 `taskgraph/session.json`。ImGui 版的窗口几何、停靠布局和主题由 Hello ImGui 写在当前工作目录的 `imgui.ini`。工程文件当前是 `fileVersion` 4；节点实例备注以 `remark` 存在 graph JSON，空备注不写，v1/v2/v3 仍可载入。`simple-ui` 与 `simple-qt` 都把源码里的 `demo-project` 复制到可执行文件旁再打开，改图不会弄脏仓库。
+工程是目录：`project.json`、`graphs/`、`assets/`。工程内路径存相对路径；业务会话在应用自己的用户配置目录的 `<应用名>/session.json`（默认应用名 `taskgraph`，示例用 `simple-ui` / `simple-qt`）。ImGui 版的窗口几何、停靠布局和主题由 Hello ImGui 写在当前工作目录的 `imgui.ini`。工程文件当前是 `fileVersion` 4；节点实例备注以 `remark` 存在 graph JSON，空备注不写，v1/v2/v3 仍可载入。`simple-ui` 与 `simple-qt` 都把源码里的 `demo-project` 复制到可执行文件旁再打开，改图不会弄脏仓库。
 
-一个工程可以有多张 graph。节点属于创建它的那张 graph。种类要先 `registerNodeType`，编辑区里的新建、打开工程和粘贴都走这份登记；界面名默认去掉 type id 末尾的 `Node`，显式 caption 原样使用。注册时还可传 `tg::NodeTypeText`（分类中文名、英文/中文说明、文档 URL），供 Quick Pick 悬停说明与辅助侧栏的 **Description** 页签使用；字段与注册写法见 [`node-description-i18n.md`](node-description-i18n.md)。怎么建工程、怎么 `run`，见仓库根目录的 README。ImGui 工作台另有一份用户目录 `%APPDATA%/taskgraph/node_catalog.json`（其它平台在对应的用户配置目录），只决定新建节点时的候选，不写进工程文件；工程里已有节点仍按注册表加载和运行。
+一个工程可以有多张 graph。节点属于创建它的那张 graph。种类要先 `registerNodeType`，编辑区里的新建、打开工程和粘贴都走这份登记；界面名默认去掉 type id 末尾的 `Node`，显式 caption 原样使用。注册时还可传 `tg::NodeTypeText`（分类中文名、英文/中文说明、文档 URL），供 Quick Pick 悬停说明与辅助侧栏的 **Description** 页签使用；字段与注册写法见 [`node-description-i18n.md`](node-description-i18n.md)。怎么建工程、怎么 `run`，见仓库根目录的 README。ImGui 工作台另有一份用户目录 `%APPDATA%/<应用名>/node_catalog.json`（其它平台在对应的用户配置目录；默认应用名 `taskgraph`，示例用 `simple-ui` / `simple-qt`），只决定新建节点时的候选，不写进工程文件；工程里已有节点仍按注册表加载和运行。
 
 # ImGui 版
 
@@ -60,13 +60,13 @@
 
 ### Explorer
 
-有工程时，树根是工程名。鼠标悬停在这一行时，右侧出现 **+ Node**、**+ Graph** 和 **+ Paste**。这些按钮不在窗口标题上。
+有工程时，树根是工程名。点工程名左边的箭头收起或展开整棵图树；鼠标悬停在这一行时，右侧出现 **+ Node**、**+ Graph** 和 **+ Paste**。这些按钮不在窗口标题上。
 
-**+ Node** 打开 **My Catalog** 里的种类列表，只进入落点，不创建节点。没有 graph 时这个按钮不可用。列表行显示节点 caption（英文原样），悬停某一行时右侧紧贴出现该种类的完整说明浮窗；说明随语言切换，离开列表行或关闭列表即隐藏。**+ Graph** 新建一张空 graph，并立刻就地命名；不打开编辑区页签。**+ Paste** 把图剪贴板里的整图贴成新图（剪贴板空时不可用）。
+**+ Node** 打开种类 Quick Pick，顶部可在 **Available** 与 **My Catalog** 间切换，选中只进入落点，不创建节点；没有 graph 时这个按钮不可用。**Available** 按 category 分组列出全部已登记种类，**My Catalog** 按用户目录树显示，两边都按树缩进、分类标题可点箭头收起或展开；过滤时忽略折叠，命中项始终可见。列表行显示节点 caption（英文原样），悬停某一行时用原生 tooltip 显示该种类的完整说明；说明为空时不弹，随语言切换，离开列表行或关闭列表即隐藏。切换后的目录选择会记住并写入 `session.json`。**+ Graph** 新建一张空 graph，并立刻就地命名；不打开编辑区页签。**+ Paste** 把图剪贴板里的整图贴成新图（剪贴板空时不可用）。
 
 每张 graph 占一行，下面只列出用这张 graph 创建的节点。还没有节点时，这一行仍然留着，下面是空的。点图名左边的箭头只展开或收起。点图名会清掉节点选中，并在编辑区打开这张图的页签。
 
-图的右键菜单：**New Node**、**Cut**、**Copy**、**Paste**、**Run**、**Rename**、**Delete**。节点：**Cut**、**Copy**、**Rename**、**Delete**。节点说明在辅助侧栏的 **Description** 页签里跟随选中节点显示。**New Node** 的落点规则和 **+ Node** 相同，也读 **My Catalog**；图级的 **Cut**/**Copy**/**Paste** 走整图剪贴板（复制粘贴命名 `<源名>_copy`，剪切粘贴复用原名），**Paste** 贴的是图，节点 **Paste** 只在画布空白处；**Run** 跑这张图。
+图的右键菜单：**New Node**、**Cut**、**Copy**、**Paste**、**Run**、**Rename**、**Delete**。节点：**Cut**、**Copy**、**Rename**、**Delete**。节点说明在辅助侧栏的 **Description** 页签里跟随选中节点显示。**New Node** 的落点规则和 **+ Node** 相同，也打开同一份 Quick Pick；图级的 **Cut**/**Copy**/**Paste** 走整图剪贴板（复制粘贴命名 `<源名>_copy`，剪切粘贴复用原名），**Paste** 贴的是图，节点 **Paste** 只在画布空白处；**Run** 跑这张图。
 
 主侧栏有焦点、并且不在改文字时：**F2** 有选中节点就改该节点名，否则改当前图名；**Delete** 或 **Backspace** 有选中节点就删节点，否则删当前图；**Ctrl+C** / **Ctrl+X** 对选中项复制/剪切（选中节点则节点，选中图则整图），**Ctrl+V** 贴一张图。同一张图里节点 identifier 必须唯一，重名会被拒绝，不会自动加后缀。
 
@@ -78,18 +78,18 @@
 
 ### Node Catalog
 
-用户目录分上下两块：上面 **Available** 是只读的全量注册表来源，带过滤框；下面 **My Catalog** 是可编辑的目录树。两段之间用向下箭头和 `Drag into My Catalog` 提示拖拽入口。文件在用户配置目录的 `taskgraph/node_catalog.json`（Windows 是 `%APPDATA%/taskgraph/node_catalog.json`），只有 `schema_version`、文件夹和 `type_id` 条目，不存 caption、说明或工程数据。用户对节点种类说明的覆盖另存为 `taskgraph/node_type_descriptions.json`（`schema_version` 加 `descriptions` 映射），只影响显示，不写进目录文件，也不写进工程。
+用户目录分上下两块，各有一个节标题：上面 **AVAILABLE** 是只读的全量注册表来源，带过滤框；下面 **MY CATALOG** 是可编辑的目录树。两块不画内框，各自独立滚动，过滤后的完整列表都能滚到。**AVAILABLE** 按内容取高，最多占一半，剩下的高度留给 **MY CATALOG**。两段之间用上下两条分隔线夹住向下箭头和 `Drag into My Catalog` 提示，拖拽入口不放进任何一段的列表里。文件在应用自己的用户配置目录的 `<应用名>/node_catalog.json`（Windows 是 `%APPDATA%/<应用名>/node_catalog.json`；应用名由 `Ui` 构造参数决定，默认 `taskgraph`，示例用 `simple-ui` / `simple-qt`），只有 `schema_version`、分类（文件字段仍写 `folder`）和 `type_id` 条目，不存 caption、说明或工程数据。用户对节点种类说明的覆盖另存为 `<应用名>/node_type_descriptions.json`（`schema_version` 加 `descriptions` 映射），只影响显示，不写进目录文件，也不写进工程。
 
-第一次启动、文件不存在时，按 `controller.nodeTypes()` 生成默认目录：非空 category 变成一个文件夹，空 category 的条目放在根，顺序与注册顺序一致。之后只按文件内容加载，不再拿注册表自动补齐；新增注册的种类只出现在 **Available**，需要手动拖进去。
+第一次启动、文件不存在时，按 `controller.nodeTypes()` 生成默认目录：非空 category 变成一个分类，空 category 的条目放在根，顺序与注册顺序一致。之后只按文件内容加载，不再拿注册表自动补齐；新增注册的种类只出现在 **Available**，需要手动拖进去。
 
-- **Available**：按 category 分组列出全部已登记种类，只读，不提供改名或删除；过滤匹配 caption 和分类名。
-- 添加节点：把 Available 行拖到 My Catalog 的文件夹或根；或右键 Available 行选 **Add to My Catalog**，加到当前选中的文件夹（没有选中就加到根）。没有双击添加。
-- **My Catalog**：文件夹只从根行或文件夹行右键菜单新建，不在视图上方放单独按钮；文件夹可就地重命名、删除；节点条目可移除；文件夹和条目都可拖动排序，拖到文件夹行下半部分放进文件夹，拖到上半部分插到它前面。节点条目右键 **Edit Description** 可覆盖该种类的内置说明；保存后 Description 页签、Available / My Catalog 的悬停说明和 Quick Pick 悬停说明都使用覆盖文本。**Reset to Default** 或清空保存后恢复内置说明。覆盖按 `type_id` 保留，未注册的种类重新注册后继续生效。
+- **Available**：按 category 分组列出全部已登记种类，只读，不提供改名或删除；分类标题可点箭头收起或展开，过滤匹配 caption 和分类名时忽略折叠。左键或右键种类行都会高亮该行；这个高亮只用于反馈，不改变 Add to My Catalog 的落点。两块各自保留选中行，点其中一块不会清掉另一块的选中。
+- 添加节点：把 Available 行拖到 My Catalog 的分类或根；或右键 Available 行选 **Add to My Catalog**，加到当前选中的分类（没有选中就加到根）。没有双击添加。
+- **My Catalog**：**MY CATALOG** 节标题就是根行，点它清掉 MY CATALOG 的节点和分类选中，拖到它加到根；分类只从根行或分类行右键菜单 **+ Category** 新建，不在视图上方放单独按钮；分类可就地重命名、删除；节点条目可移除；分类和条目都可拖动排序，拖到分类行下半部分放进分类，拖到上半部分插到它前面。分类和节点条目左键或右键都选中点击行：分类高亮分类，节点高亮节点本身，不再替节点高亮父分类；Add to My Catalog 落到节点所在分类或选中的分类。节点条目右键 **Edit Description** 可覆盖该种类的内置说明；保存后 Description 页签、Available / My Catalog 的悬停说明和 Quick Pick 悬停说明都使用覆盖文本。**Reset to Default** 或清空保存后恢复内置说明。覆盖按 `type_id` 保留，未注册的种类重新注册后继续生效。
 - 失效 `type_id`：文件里保留，重新注册后恢复；**My Catalog** 和 **PickNodeKind** 都显示 `type_id (Missing kind)`，选择窗口里置灰、不可选，可手动移除。
-- 空文件夹：**My Catalog** 和 **PickNodeKind** 都显示文件夹标题；选择窗口里只是分组标题，不能选。
+- 空分类：**My Catalog** 和 **PickNodeKind** 都显示分类标题；选择窗口里作为可折叠的分组标题出现，不能选成节点。
 - 每次修改立即写回目录文件。删除目录项只影响新建候选，不删除工程里的节点，也不影响已有节点的加载和运行。
 
-Explorer 的 **+ Node**、图右键 **New Node**、画布 **New Node** 和编辑区 Space 都打开同一份 **My Catalog**；全量来源只在 Node Catalog 视图里看。
+Explorer 的 **+ Node**、图右键 **New Node**、画布 **New Node** 和编辑区 Space 都打开同一份 Quick Pick，可在 **Available** 和 **My Catalog** 间切换；在 **Available** 里选中只进入落点，不把该种类加入 My Catalog。
 
 ## 编辑区
 

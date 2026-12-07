@@ -127,10 +127,14 @@ tg::NodePose ToNodePose(const QPointF& position) {
 }
 }  // namespace
 
-Ui::Ui(tg::Controller& project) : QMainWindow(nullptr), _project(project) {
+Ui::Ui(tg::Controller& project)
+    : Ui(project, UiSession::kDefaultAppConfigName) {}
+
+Ui::Ui(tg::Controller& project, std::string app_config_name)
+    : QMainWindow(nullptr), _project(project) {
   _node_clipboard = std::make_unique<NodeClipboard>();
   _graph_clipboard = std::make_unique<GraphClipboard>();
-  _session = std::make_unique<UiSession>(UiSession::load());
+  _session = std::make_unique<UiSession>(UiSession::load(app_config_name));
   RestoreThemeFromSession();
   setWindowTitle(QString::fromStdString(_project.projectName()) + " - taskgraph");
 

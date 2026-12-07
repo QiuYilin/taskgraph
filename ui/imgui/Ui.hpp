@@ -389,7 +389,12 @@ class Ui : public UiBase<Ui> {
   friend struct UiTestPeer;
 
  public:
-  explicit Ui(tg::Controller& controller) : _controller(controller) {
+  explicit Ui(tg::Controller& controller)
+      : Ui(controller, UiSession::kDefaultAppConfigName) {}
+
+  Ui(tg::Controller& controller, std::string app_config_name)
+      : _controller(controller),
+        _app_config_name(std::move(app_config_name)) {
     // 构造时只生成内存默认目录；真正读盘/落盘在 StartUp，测试不写用户目录。
     _catalog = NodeCatalog::MakeDefault(_controller.nodeTypes());
     RegisterCoreCommands();
@@ -890,10 +895,18 @@ class Ui : public UiBase<Ui> {
 
   void StartUp() {
     tg::initLog();
-    _session = UiSession::load();
+    _session = UiSession::load(_app_config_name);
     _session_loaded = true;
-    _catalog = NodeCatalog::LoadOrCreateDefault(_controller.nodeTypes());
-    _type_descriptions = NodeTypeDescriptions::LoadOrCreate();
+    _focus.pick_catalog_source() =
+        _session.pick_catalog_source ==
+                UiSession::kPickCatalogSourceAvailable
+            ? PickCatalogSource::Available
+            : PickCatalogSource::MyCatalog;
+    _catalog = NodeCatalog::LoadOrCreateDefault(
+        _controller.nodeTypes(),
+        UiSession::configDirectory(_app_config_name));
+    _type_descriptions = NodeTypeDescriptions::LoadOrCreate(
+        UiSession::configDirectory(_app_config_name));
     tg::ui::SetLanguage(
         tg::ui::LanguageFromId(_session.ui_language)
             .value_or(tg::ui::Language::English));
@@ -1120,9 +1133,6 @@ class Ui : public UiBase<Ui> {
                                     MonitorFirstUseArea(_frame_chrome)};
     ApplyMonitorWorkspaceActions(
         ShowMonitorWindows(_monitor_windows, monitor_host));
-
-    // Quick Pick 悬停说明放在所有窗口之外单独画，避免嵌进主侧栏或 popup 栈。
-    ShowPickNodeDescriptionWindow();
 
     ShowStatusBar(viewport, _frame_chrome, _frame_ui_scale, graphs,
                   _frame_selected_node);
@@ -2742,12 +2752,11 @@ class Ui : public UiBase<Ui> {
     _select_pasted_nodes.clear();
     _canvas_menu_node = nullptr;
     _pin_context_port = nullptr;
-    _pick_description_open = false;
-    _pick_description_frame = -1;
     _rename_graph.reset();
     _rename_node_graph.reset();
     _rename_node.reset();
     _graph_pending_remove.reset();
+    _explorer_project_collapsed = false;
     _collapsed_graphs.clear();
     _rename_buffer.clear();
     _rename_focus = false;
@@ -2771,6 +2780,10 @@ class Ui : public UiBase<Ui> {
     }
     _monitor.Save(_parts.monitor_views, _session);
     _session.log_auto_scroll = _log_auto_scroll;
+    _session.pick_catalog_source =
+        _focus.pick_catalog_source() == PickCatalogSource::Available
+            ? UiSession::kPickCatalogSourceAvailable
+            : UiSession::kPickCatalogSourceMyCatalog;
     if (_controller.hasProjectRoot()) {
       _session.last_root = _controller.projectRoot().generic_string();
     }
@@ -2973,9 +2986,6 @@ class Ui : public UiBase<Ui> {
   void ShowPickNodeKindPopup(
       const std::vector<std::shared_ptr<tg::Graph>>& graphs);
 
-  // Quick Pick 悬停说明：Quick Pick 内只记录矩形与文本，PostRender 再画。
-  void ShowPickNodeDescriptionWindow();
-
   void ShowProjectPathDialog();
 
   // 辅助侧栏 Description 页签：按当前选中节点的种类查注册表。
@@ -3004,17 +3014,6 @@ class Ui : public UiBase<Ui> {
   std::vector<tg::Node*> _select_pasted_nodes;
   // 画布节点菜单跨帧记住被右键的节点。
   tg::Node* _canvas_menu_node = nullptr;
-  // Quick Pick 悬停说明：同帧由 Quick Pick 记录，PostRender 画独立窗口。
-  bool _pick_description_open = false;
-  int _pick_description_frame = -1;
-  std::string _pick_description_caption;
-  std::string _pick_description_text;
-  ImVec2 _pick_description_row_min{};
-  ImVec2 _pick_description_popup_pos{};
-  ImVec2 _pick_description_popup_size{};
-  ImVec2 _pick_description_work_pos{};
-  ImVec2 _pick_description_work_size{};
-  ImGuiID _pick_description_viewport_id = 0;
   ProjectPathAction _path_action = ProjectPathAction::None;
   std::string _path_buffer;
   std::string _last_window_title;
@@ -3035,6 +3034,8 @@ class Ui : public UiBase<Ui> {
   std::shared_ptr<tg::Graph> _graph_pending_remove;
   bool _graph_pending_cut = false;
   bool _graph_paste_pending = false;
+  // 工程根行收起时只留工程名，隐藏下面的图树。
+  bool _explorer_project_collapsed = false;
   std::unordered_set<tg::Graph*> _collapsed_graphs;
   std::shared_ptr<tg::Graph> _rename_graph;
   std::shared_ptr<tg::Graph> _rename_node_graph;
@@ -3057,8 +3058,12 @@ class Ui : public UiBase<Ui> {
   NodeTypeDescriptions _type_descriptions;
   ImGuiTypeDescriptionEditState _type_description_edit;
   std::string _catalog_filter;
-  NodeCatalogPath _catalog_selected_folder;
+  NodeCatalogFocus _catalog_focus;
   std::unordered_set<std::string> _catalog_collapsed;
+  // AVAILABLE 按注册表 category 折叠；过滤时忽略这份状态。
+  std::unordered_set<std::string> _available_collapsed;
+  // Quick Pick 按目录路径折叠；过滤时忽略这份状态。
+  std::unordered_set<std::string> _pick_collapsed;
   struct CatalogDragState {
     bool active = false;
     bool from_available = false;
@@ -3085,6 +3090,8 @@ class Ui : public UiBase<Ui> {
   std::string _catalog_rename_buffer;
   bool _catalog_rename_focus = false;
   bool _catalog_rename_active = false;
+  // 应用名决定 session 与节点目录所在的用户目录。
+  std::string _app_config_name;
   UiSession _session;
   bool _session_loaded = false;
   WorkbenchParts _parts;

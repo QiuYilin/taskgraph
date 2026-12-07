@@ -68,9 +68,8 @@ inline constexpr float kCommandCenterHeightEpx = 22.0f;
 inline constexpr float kPickNodeKindMinWidthEpx = 240.0f;
 inline constexpr float kPickNodeKindListSpacingYEpx = 2.0f;
 inline constexpr float kPickNodeKindWindowPaddingEpx = 6.0f;
-// Quick Pick 右侧说明浮窗宽度，以及和列表的横向间距。
-inline constexpr float kPickNodeKindDescriptionWidthEpx = 360.0f;
-inline constexpr float kPickNodeKindDescriptionGapEpx = 8.0f;
+// 悬停说明统一用原生 tooltip，限宽换行。
+inline constexpr float kDescriptionTooltipWrapWidthEpx = 320.0f;
 // 属性表：扁输入、发丝分隔。
 inline constexpr float kPropertyFrameRounding = 0.0f;
 inline constexpr float kPropertyCellPadXEpx = 8.0f;

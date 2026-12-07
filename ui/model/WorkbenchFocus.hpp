@@ -23,6 +23,9 @@ struct PickNodeKindRequest {
   bool open_popup = false;
 };
 
+/** \brief Quick Pick 当前读取的目录来源：注册表全量或用户目录。 */
+enum class PickCatalogSource { MyCatalog, Available };
+
 /**
  * \brief 尚未创建的落点命令（Command）：种类已选定，实例要等编辑区点击。
  */
@@ -63,6 +66,9 @@ class WorkbenchFocus {
 
   bool& pick_filter_focus() { return _pick_filter_focus; }
   bool pick_filter_focus() const { return _pick_filter_focus; }
+
+  PickCatalogSource& pick_catalog_source() { return _pick_catalog_source; }
+  PickCatalogSource pick_catalog_source() const { return _pick_catalog_source; }
 
   PrimarySideBarView primary_side_bar() const { return _primary_side_bar; }
 
@@ -341,5 +347,6 @@ class WorkbenchFocus {
   ArmedNodePlacement _armed_placement;
   std::string _pick_filter;
   bool _pick_filter_focus = false;
+  PickCatalogSource _pick_catalog_source = PickCatalogSource::MyCatalog;
   PrimarySideBarView _primary_side_bar = PrimarySideBarView::Explorer;
 };

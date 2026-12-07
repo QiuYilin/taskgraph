@@ -58,7 +58,7 @@ project.registerNodeType(
 
 ## 说明出现在哪里
 
-**Quick Pick**：节点种类列表里悬停某一行时，行右侧出现独立说明浮窗，显示 caption 与当前语言的说明。过滤同时匹配 caption 和当前语言的分类名；分类标题用当前语言的分类名，没有 `category_zh` 时仍显示 `category`。鼠标离开列表行或关闭 Quick Pick，说明立即消失。说明为空时浮窗显示 **No description available**。
+**Quick Pick**：节点种类列表里悬停某一行时，和 **Available** 一样用原生 tooltip 显示当前语言的说明。过滤同时匹配 caption 和当前语言的分类名；分类标题用当前语言的分类名，没有 `category_zh` 时仍显示 `category`。鼠标离开列表行或关闭 Quick Pick，说明立即消失。说明为空时不弹 tooltip。
 
 **Description 页签**：辅助侧栏固定有 **Properties**、**Description** 两个页签。Description 跟随当前选中节点，显示该节点种类的 caption、`typeId`、分类、说明；`documentation_url` 非空时多一个 **Open Documentation**，用系统浏览器打开。选中变化只更新内容，不自动切走 Properties；节点右键菜单不再提供 **Show Description**。没有选中节点、或选中的是连线时显示 `Select a node to see its description.`。
 

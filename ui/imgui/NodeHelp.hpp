@@ -29,7 +29,7 @@ inline std::string_view NodeCategoryLabel(const tg::NodeTypeInfo& kind) {
   return kind.category;
 }
 
-// 默认目录的文件夹名就是注册表 category；显示时沿用原来的分类本地化。
+// 默认目录的分类名就是注册表 category；显示时沿用原来的分类本地化。
 inline std::string NodeCatalogFolderLabel(
     std::string_view folder_name, const std::vector<tg::NodeTypeInfo>& types) {
   for (const tg::NodeTypeInfo& kind : types) {

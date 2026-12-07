@@ -71,7 +71,7 @@ int main(int argc, char** argv) {
     tg::logError("Open default demo project failed: {}", demo_root.string());
   }
 
-  Ui ui(project);
+  Ui ui(project, "simple-qt");
   // 示例：注册一个自定义节点值窗口；窗口和来源选择由 taskgraph 提供。
   MonitorView values_view;
   values_view.id = "node-values";

@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -33,6 +34,21 @@ struct ScopedSessionOverride {
   }
   ~ScopedSessionOverride() { UiSession::clearConfigDirectoryOverride(); }
 };
+
+TEST(Session, ConfigDirectoryUsesApplicationName) {
+  UiSession::clearConfigDirectoryOverride();
+  const std::filesystem::path simple_ui =
+      UiSession::configDirectory("simple-ui");
+  const std::filesystem::path simple_qt =
+      UiSession::configDirectory("simple-qt");
+  EXPECT_EQ(simple_ui.filename(), std::filesystem::path("simple-ui"));
+  EXPECT_EQ(simple_qt.filename(), std::filesystem::path("simple-qt"));
+  EXPECT_EQ(simple_ui.parent_path(), simple_qt.parent_path());
+  EXPECT_EQ(UiSession::configDirectory("../escape").filename(),
+            std::filesystem::path(UiSession::kDefaultAppConfigName));
+  EXPECT_EQ(UiSession::sessionFilePath("simple-ui").filename(),
+            std::filesystem::path(UiSession::kSessionFileName));
+}
 
 TEST(Session, SessionSaveLoadRoundtrip) {
   const std::filesystem::path config = MakeTempDir("taskgraph-session-roundtrip");
@@ -63,6 +79,7 @@ TEST(Session, SessionSaveLoadRoundtrip) {
   written.last_browse_dir = "C:/browse/cache";
   written.theme_id = "light-modern";
   written.ui_language = "zh";
+  written.pick_catalog_source = UiSession::kPickCatalogSourceAvailable;
   EXPECT_TRUE(written.save()) << "save session";
   EXPECT_TRUE(std::filesystem::exists(UiSession::sessionFilePath())) << "session.json exists";
 
@@ -76,6 +93,9 @@ TEST(Session, SessionSaveLoadRoundtrip) {
   EXPECT_EQ(loaded.last_browse_dir, "C:/browse/cache") << "last_browse_dir roundtrips";
   EXPECT_EQ(loaded.theme_id, "light-modern") << "theme_id roundtrips";
   EXPECT_EQ(loaded.ui_language, "zh") << "ui_language roundtrips";
+  EXPECT_EQ(loaded.pick_catalog_source,
+            UiSession::kPickCatalogSourceAvailable)
+      << "pick_catalog_source roundtrips";
   ASSERT_EQ(loaded.view_windows.count("point-cloud"), std::size_t{1})
       << "open view roundtrips";
   EXPECT_TRUE(loaded.view_windows.at("point-cloud")) << "open view stays open";
@@ -104,6 +124,28 @@ TEST(Session, SessionSaveLoadRoundtrip) {
                 static_cast<tg::LogCategoryMask>(tg::LogCategory::Data))
       << "log_categories roundtrips";
   EXPECT_FALSE(loaded.log_auto_scroll) << "log_auto_scroll roundtrips";
+
+  std::error_code error;
+  std::filesystem::remove_all(config, error);
+}
+
+TEST(Session, PickCatalogSourceDefaultsToMyCatalog) {
+  const std::filesystem::path config =
+      MakeTempDir("taskgraph-session-pick-source");
+  ScopedSessionOverride scoped(config);
+
+  const UiSession missing = UiSession::load();
+  EXPECT_EQ(missing.pick_catalog_source,
+            UiSession::kPickCatalogSourceMyCatalog)
+      << "missing session key defaults to My Catalog";
+
+  std::ofstream output(UiSession::sessionFilePath(), std::ios::trunc);
+  output << R"({"pick_catalog_source":"unknown"})";
+  output.close();
+  const UiSession unknown = UiSession::load();
+  EXPECT_EQ(unknown.pick_catalog_source,
+            UiSession::kPickCatalogSourceMyCatalog)
+      << "unknown session value falls back to My Catalog";
 
   std::error_code error;
   std::filesystem::remove_all(config, error);

@@ -1,5 +1,5 @@
 // ui 测试：Node Catalog 模型。
-// 默认生成、读写往返、失效 type_id、重复条目、目录操作、拖动排序和筛选。
+// 默认生成、读写往返、失效 type_id、重复条目、目录操作、拖动排序、筛选和焦点规则。
 
 #include "NodeCatalog.hpp"
 #include "UiSession.hpp"
@@ -141,6 +141,30 @@ TEST(NodeCatalog, MissingFileCreatesDefaultCatalog) {
   EXPECT_TRUE(catalog.Contains("IntNode"));
 }
 
+TEST(NodeCatalog, ExplicitConfigDirectoryIsIsolated) {
+  const std::filesystem::path root =
+      std::filesystem::temp_directory_path() / "taskgraph_catalog_isolation";
+  const std::filesystem::path first_dir = root / "app-a";
+  const std::filesystem::path second_dir = root / "app-b";
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(first_dir);
+  std::filesystem::create_directories(second_dir);
+
+  const std::vector<tg::NodeTypeInfo> types = {MakeType("IntNode", "Int", "Math")};
+  NodeCatalog first = NodeCatalog::LoadOrCreateDefault(types, first_dir);
+  EXPECT_TRUE(std::filesystem::exists(NodeCatalog::filePath(first_dir)));
+  EXPECT_FALSE(std::filesystem::exists(NodeCatalog::filePath(second_dir)));
+
+  first.items().push_back(CatalogItem::Node("CustomNode"));
+  ASSERT_TRUE(first.SaveTo(NodeCatalog::filePath(first_dir)));
+
+  const NodeCatalog second =
+      NodeCatalog::LoadOrCreateDefault(types, second_dir);
+  EXPECT_TRUE(second.Contains("IntNode"));
+  EXPECT_FALSE(second.Contains("CustomNode"));
+  std::filesystem::remove_all(root);
+}
+
 TEST(NodeCatalog, ExistingFileIsLoadedWithoutRegeneration) {
   TempCatalogDirectory directory;
   NodeCatalog custom;
@@ -222,6 +246,33 @@ TEST(NodeCatalog, EmptyFolderAppearsInPickerHeader) {
   EXPECT_TRUE(CollectPickerRows(catalog, types, "zzz").empty());
 }
 
+TEST(NodeCatalog, PickerRowsCarryDepthAndFolderPath) {
+  const std::vector<tg::NodeTypeInfo> types = {
+      MakeType("IntNode", "Int", "Math")};
+  NodeCatalog catalog;
+  ASSERT_TRUE(catalog.AddFolder({}, "Math"));
+  ASSERT_TRUE(catalog.AddFolder({0}, "Inner"));
+  ASSERT_TRUE(catalog.AddNode({0, 0}, "IntNode"));
+
+  const std::vector<CatalogPickerRow> rows =
+      CollectPickerRows(catalog, types, "");
+  ASSERT_EQ(rows.size(), std::size_t{3});
+  EXPECT_TRUE(rows[0].header);
+  EXPECT_EQ(rows[0].folder_name, "Math");
+  EXPECT_EQ(rows[0].depth, 0);
+  EXPECT_EQ(rows[0].folder_path, (NodeCatalogPath{0}));
+
+  EXPECT_TRUE(rows[1].header);
+  EXPECT_EQ(rows[1].folder_name, "Inner");
+  EXPECT_EQ(rows[1].depth, 1);
+  EXPECT_EQ(rows[1].folder_path, (NodeCatalogPath{0, 0}));
+
+  EXPECT_FALSE(rows[2].header);
+  ASSERT_NE(rows[2].kind, nullptr);
+  EXPECT_EQ(rows[2].kind->type_id, "IntNode");
+  EXPECT_EQ(rows[2].depth, 2);
+}
+
 TEST(NodeCatalog, DuplicateTypeIdKeepsFirstOccurrence) {
   TempCatalogDirectory directory;
   const std::filesystem::path path = directory.path() / "duplicate.json";
@@ -296,6 +347,164 @@ TEST(NodeCatalog, MoveItemReordersAndMovesBetweenFolders) {
       << "文件夹不能拖进自己的后代";
   ASSERT_TRUE(catalog.MoveItem({1}, {}, 0));
   ASSERT_EQ(catalog.items()[0].name, "B");
+}
+
+TEST(NodeCatalogFocus, FolderSelectionHighlightsOnlyFolder) {
+  NodeCatalog catalog;
+  ASSERT_TRUE(catalog.AddFolder({}, "Math"));
+  ASSERT_TRUE(catalog.AddFolder({}, "Other"));
+  NodeCatalogFocus focus;
+
+  SelectCatalogFolder(focus, {0});
+
+  EXPECT_TRUE(CatalogFolderRowSelected(focus, {0}));
+  EXPECT_FALSE(CatalogFolderRowSelected(focus, {1}));
+  EXPECT_FALSE(CatalogNodeRowSelected(focus, "IntNode"));
+  EXPECT_EQ(SelectedCatalogFolder(catalog, focus), (NodeCatalogPath{0}));
+}
+
+TEST(NodeCatalogFocus, NodeSelectionHighlightsOnlyNode) {
+  NodeCatalog catalog;
+  ASSERT_TRUE(catalog.AddFolder({}, "Math"));
+  ASSERT_TRUE(catalog.AddNode({0}, "IntNode"));
+  NodeCatalogFocus focus;
+
+  SelectCatalogFolder(focus, {0});
+  SelectCatalogNode(focus, "IntNode", {0});
+
+  EXPECT_TRUE(CatalogNodeRowSelected(focus, "IntNode"));
+  EXPECT_FALSE(CatalogNodeRowSelected(focus, "OtherNode"));
+  EXPECT_FALSE(CatalogFolderRowSelected(focus, {0}))
+      << "选中节点时父分类不再替它高亮";
+  EXPECT_EQ(SelectedCatalogFolder(catalog, focus), (NodeCatalogPath{0}));
+}
+
+TEST(NodeCatalogFocus, SelectingFolderClearsNodeSelection) {
+  NodeCatalog catalog;
+  ASSERT_TRUE(catalog.AddFolder({}, "Math"));
+  ASSERT_TRUE(catalog.AddFolder({}, "Other"));
+  NodeCatalogFocus focus;
+
+  SelectCatalogNode(focus, "IntNode", {0});
+  SelectCatalogFolder(focus, {1});
+
+  EXPECT_FALSE(CatalogNodeRowSelected(focus, "IntNode"));
+  EXPECT_TRUE(CatalogFolderRowSelected(focus, {1}));
+}
+
+TEST(NodeCatalogFocus, SelectingNodeClearsFolderHighlight) {
+  NodeCatalog catalog;
+  ASSERT_TRUE(catalog.AddFolder({}, "Math"));
+  NodeCatalogFocus focus;
+
+  SelectCatalogFolder(focus, {0});
+  SelectCatalogNode(focus, "IntNode", {0});
+
+  EXPECT_FALSE(CatalogFolderRowSelected(focus, {0}));
+  EXPECT_TRUE(CatalogNodeRowSelected(focus, "IntNode"));
+}
+
+TEST(NodeCatalogFocus, AvailableSelectionIsIndependent) {
+  NodeCatalog catalog;
+  ASSERT_TRUE(catalog.AddFolder({}, "Math"));
+  NodeCatalogFocus focus;
+
+  SelectCatalogFolder(focus, {0});
+  SelectAvailableRow(focus, "OtherNode");
+
+  EXPECT_TRUE(AvailableRowSelected(focus, "OtherNode"));
+  EXPECT_FALSE(AvailableRowSelected(focus, "IntNode"));
+  EXPECT_TRUE(CatalogFolderRowSelected(focus, {0}));
+  EXPECT_EQ(SelectedCatalogFolder(catalog, focus), (NodeCatalogPath{0}));
+}
+
+TEST(NodeCatalogFocus, ClearMyCatalogSelectionKeepsAvailable) {
+  NodeCatalog catalog;
+  ASSERT_TRUE(catalog.AddFolder({}, "Math"));
+  NodeCatalogFocus focus;
+
+  SelectCatalogNode(focus, "IntNode", {0});
+  SelectAvailableRow(focus, "IntNode");
+  ClearMyCatalogSelection(focus);
+
+  EXPECT_FALSE(CatalogNodeRowSelected(focus, "IntNode"));
+  EXPECT_FALSE(CatalogFolderRowSelected(focus, {0}));
+  EXPECT_TRUE(AvailableRowSelected(focus, "IntNode"));
+  EXPECT_EQ(SelectedCatalogFolder(catalog, focus), (NodeCatalogPath{}));
+}
+
+TEST(NodeCatalogFocus, RootLevelNodeTargetsRoot) {
+  NodeCatalog catalog;
+  ASSERT_TRUE(catalog.AddNode({}, "GlobalNode"));
+  NodeCatalogFocus focus;
+
+  SelectCatalogNode(focus, "GlobalNode", {});
+
+  EXPECT_TRUE(CatalogNodeRowSelected(focus, "GlobalNode"));
+  EXPECT_EQ(SelectedCatalogFolder(catalog, focus), (NodeCatalogPath{}));
+}
+
+TEST(NodeCatalogFocus, MissingKindNodeSelectionStillTargetsParent) {
+  NodeCatalog catalog;
+  ASSERT_TRUE(catalog.AddFolder({}, "Math"));
+  ASSERT_TRUE(catalog.AddNode({0}, "MissingNode"));
+  NodeCatalogFocus focus;
+
+  SelectCatalogNode(focus, "MissingNode", {0});
+
+  EXPECT_TRUE(CatalogNodeRowSelected(focus, "MissingNode"));
+  EXPECT_EQ(SelectedCatalogFolder(catalog, focus), (NodeCatalogPath{0}));
+}
+
+TEST(NodeCatalogFocus, SyncFollowsMovedNode) {
+  NodeCatalog catalog;
+  ASSERT_TRUE(catalog.AddFolder({}, "A"));
+  ASSERT_TRUE(catalog.AddFolder({}, "B"));
+  ASSERT_TRUE(catalog.AddNode({0}, "IntNode"));
+  NodeCatalogFocus focus;
+
+  SelectCatalogNode(focus, "IntNode", {0});
+  ASSERT_TRUE(catalog.MoveItem({0, 0}, {1}, 0));
+  SyncCatalogFocus(focus, catalog);
+
+  EXPECT_TRUE(CatalogNodeRowSelected(focus, "IntNode"));
+  EXPECT_EQ(SelectedCatalogFolder(catalog, focus), (NodeCatalogPath{1}));
+}
+
+TEST(NodeCatalogFocus, SyncKeepsParentWhenNodeRemoved) {
+  NodeCatalog catalog;
+  ASSERT_TRUE(catalog.AddFolder({}, "Math"));
+  ASSERT_TRUE(catalog.AddNode({0}, "IntNode"));
+  NodeCatalogFocus focus;
+
+  SelectCatalogNode(focus, "IntNode", {0});
+  ASSERT_TRUE(catalog.RemoveNode("IntNode"));
+  SyncCatalogFocus(focus, catalog);
+
+  EXPECT_FALSE(CatalogNodeRowSelected(focus, "IntNode"));
+  EXPECT_TRUE(CatalogFolderRowSelected(focus, {0}));
+  EXPECT_EQ(SelectedCatalogFolder(catalog, focus), (NodeCatalogPath{0}));
+}
+
+TEST(NodeCatalogFocus, SyncClearsRemovedFolder) {
+  NodeCatalog catalog;
+  ASSERT_TRUE(catalog.AddFolder({}, "Math"));
+  NodeCatalogFocus focus;
+
+  SelectCatalogFolder(focus, {0});
+  ASSERT_TRUE(catalog.RemoveFolder({0}));
+  SyncCatalogFocus(focus, catalog);
+
+  EXPECT_FALSE(CatalogFolderRowSelected(focus, {0}));
+  EXPECT_EQ(SelectedCatalogFolder(catalog, focus), (NodeCatalogPath{}));
+}
+
+TEST(NodeCatalogFocus, CatalogNodeRowSelectedRejectsEmptySelection) {
+  NodeCatalogFocus focus;
+
+  EXPECT_FALSE(CatalogNodeRowSelected(focus, "IntNode"));
+  EXPECT_FALSE(AvailableRowSelected(focus, "IntNode"));
+  EXPECT_FALSE(CatalogFolderRowSelected(focus, {0}));
 }
 
 TEST(NodeCatalog, PickerFilterMatchesCaptionAndFolderName) {
