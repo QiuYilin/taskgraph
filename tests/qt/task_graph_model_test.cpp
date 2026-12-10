@@ -18,14 +18,20 @@
 
 #include "GraphModel.hpp"
 #include "TestNodes.hpp"
+#include "taskgraph/ControlFlow.hpp"
 
 namespace {
 
 constexpr int kTestNodeCount = 2;
+constexpr unsigned int kControlInputCount = 1;
+constexpr unsigned int kControlOutputCount = 1;
+constexpr QtNodes::PortIndex kExecIn = tgtest::kTestInputCount;
+constexpr QtNodes::PortIndex kExecOut = tgtest::kTestOutputCount;
 
 struct Fixture {
   Fixture() {
     tgtest::RegisterTestTypes(controller);
+    tgtest::RegisterHintsTestType(controller);
     auto graph = controller.createGraph("Graph");
     graph_model = std::make_unique<GraphModel>(graph, controller);
     first = graph_model->addNode(tgtest::kTestNodeTypeId);
@@ -62,12 +68,16 @@ class TaskGraphModelTest : public QObject {
   void showPortTypeNamesDoesNotResetModel();
   void visibleInputRemapping();
   void connectAndDisconnect();
+  void controlPortsAndConnections();
+  void conditionControlBranches();
+  void startControlFanOut();
   void deleteNodeEmitsConnectionsFirst();
   void addNodeThroughModel();
   void setNodeDataWritesBack();
   void saveNodeCarriesIdAndPosition();
   void saveNodeCarriesTypeAndProperties();
   void loadNodeRestoresNode();
+  void loadNodeRestoresEnumChoiceId();
   void loadNodeAllocatesNewIdOnCollision();
   void clearGraphModelResets();
 };
@@ -97,9 +107,9 @@ void TaskGraphModelTest::nodeDataRoles() {
           QString::fromStdString(fixture.first->getName()));
   QVERIFY(fixture.model->nodeData(id, QtNodes::NodeRole::CaptionVisible).toBool());
   QCOMPARE(fixture.model->nodeData(id, QtNodes::NodeRole::InPortCount).toUInt(),
-           tgtest::kTestInputCount);
+           tgtest::kTestInputCount + kControlInputCount);
   QCOMPARE(fixture.model->nodeData(id, QtNodes::NodeRole::OutPortCount).toUInt(),
-           tgtest::kTestOutputCount);
+           tgtest::kTestOutputCount + kControlOutputCount);
 
   const QPointF first_position =
       fixture.model->nodeData(id, QtNodes::NodeRole::Position).toPointF();
@@ -160,11 +170,11 @@ void TaskGraphModelTest::portDataRoles() {
            QtNodes::ConnectionPolicy::Many);
 
   QVERIFY(!fixture.model
-               ->portData(id, QtNodes::PortType::In, 2,
+               ->portData(id, QtNodes::PortType::In, kExecIn + 1,
                           QtNodes::PortRole::DataType)
                .isValid());
   QVERIFY(!fixture.model
-               ->portData(id, QtNodes::PortType::Out, 1,
+               ->portData(id, QtNodes::PortType::Out, kExecOut + 1,
                           QtNodes::PortRole::DataType)
                .isValid());
   QVERIFY(!fixture.model->setPortData(id, QtNodes::PortType::In, 0, QVariant(),
@@ -235,21 +245,26 @@ void TaskGraphModelTest::visibleInputRemapping() {
   QVERIFY(fixture.graph_model->setInputPresentation(
       fixture.first, 0, tg::InputPresentation::Property));
   QCOMPARE(fixture.model->nodeData(id, QtNodes::NodeRole::InPortCount).toUInt(),
-           1u);
+           1u + kControlInputCount);
   QVERIFY(fixture.model
               ->portData(id, QtNodes::PortType::In, 0,
                          QtNodes::PortRole::Caption)
               .toString() ==
           QString::fromStdString(tgtest::kSecondInputCaption));
-  QVERIFY(!fixture.model
+  QCOMPARE(fixture.model
                ->portData(id, QtNodes::PortType::In, 1,
+                          QtNodes::PortRole::Caption)
+               .toString(),
+           QString("exec"));
+  QVERIFY(!fixture.model
+               ->portData(id, QtNodes::PortType::In, 2,
                           QtNodes::PortRole::Caption)
                .isValid());
 
   QVERIFY(fixture.graph_model->setInputPresentation(
       fixture.first, 0, tg::InputPresentation::Port));
   QCOMPARE(fixture.model->nodeData(id, QtNodes::NodeRole::InPortCount).toUInt(),
-           tgtest::kTestInputCount);
+           tgtest::kTestInputCount + kControlInputCount);
 }
 
 void TaskGraphModelTest::connectAndDisconnect() {
@@ -289,6 +304,183 @@ void TaskGraphModelTest::connectAndDisconnect() {
   QCOMPARE(deleted.count(), 1);
   QVERIFY(!fixture.model->connectionExists(link));
   QVERIFY(fixture.first->outgoing().empty());
+}
+
+void TaskGraphModelTest::controlPortsAndConnections() {
+  Fixture fixture;
+  const QtNodes::NodeId first_id = fixture.IdOf(fixture.first);
+  const QtNodes::NodeId second_id = fixture.IdOf(fixture.second);
+
+  QCOMPARE(fixture.model->nodeData(first_id, QtNodes::NodeRole::InPortCount)
+               .toUInt(),
+           tgtest::kTestInputCount + kControlInputCount);
+  QCOMPARE(fixture.model->nodeData(first_id, QtNodes::NodeRole::OutPortCount)
+               .toUInt(),
+           tgtest::kTestOutputCount + kControlOutputCount);
+  QCOMPARE(fixture.model
+               ->portData(first_id, QtNodes::PortType::In, kExecIn,
+                          QtNodes::PortRole::Caption)
+               .toString(),
+           QString("exec"));
+  QCOMPARE(fixture.model
+               ->portData(first_id, QtNodes::PortType::In, kExecIn,
+                          QtNodes::PortRole::DataType)
+               .value<QtNodes::NodeDataType>()
+               .id,
+           QString("exec"));
+  QCOMPARE(fixture.model
+               ->portData(first_id, QtNodes::PortType::Out, kExecOut,
+                          QtNodes::PortRole::Caption)
+               .toString(),
+           QString("exec"));
+  QCOMPARE(fixture.model
+               ->portData(first_id, QtNodes::PortType::In, kExecIn,
+                          QtNodes::PortRole::ConnectionPolicyRole)
+               .value<QtNodes::ConnectionPolicy>(),
+           QtNodes::ConnectionPolicy::Many);
+  QVERIFY(fixture.model->IsControlPort(first_id, QtNodes::PortType::In,
+                                       kExecIn));
+  QVERIFY(fixture.model->IsControlPort(first_id, QtNodes::PortType::Out,
+                                       kExecOut));
+  QVERIFY(!fixture.model->IsControlPort(first_id, QtNodes::PortType::In, 0));
+
+  QVERIFY(!fixture.model->connectionPossible(
+      QtNodes::ConnectionId{first_id, 0, second_id, kExecIn}));
+  QVERIFY(!fixture.model->connectionPossible(
+      QtNodes::ConnectionId{first_id, kExecOut, second_id, 0}));
+
+  const QtNodes::ConnectionId control{first_id, kExecOut, second_id, kExecIn};
+  QVERIFY(fixture.model->connectionPossible(control));
+  QSignalSpy created(fixture.model.get(),
+                     &QtNodes::AbstractGraphModel::connectionCreated);
+  fixture.model->addConnection(control);
+  QCOMPARE(created.count(), 1);
+  QCOMPARE(static_cast<int>(fixture.graph_model->graph()->controlEdges().size()),
+           1);
+  QVERIFY(fixture.model->IsControlConnection(control));
+  QVERIFY(fixture.model->connectionExists(control));
+  QVERIFY(fixture.model->allConnectionIds(first_id).count(control) != 0);
+  QVERIFY(fixture.model
+              ->connections(first_id, QtNodes::PortType::Out, kExecOut)
+              .count(control) != 0);
+  QVERIFY(fixture.model
+              ->connections(second_id, QtNodes::PortType::In, kExecIn)
+              .count(control) != 0);
+
+  QSignalSpy deleted(fixture.model.get(),
+                     &QtNodes::AbstractGraphModel::connectionDeleted);
+  QVERIFY(fixture.model->deleteConnection(control));
+  QCOMPARE(deleted.count(), 1);
+  QVERIFY(fixture.graph_model->graph()->controlEdges().empty());
+}
+
+void TaskGraphModelTest::conditionControlBranches() {
+  tg::Controller controller;
+  tgtest::RegisterTestTypes(controller);
+  controller.registerNodeType<tg::BranchNode>();
+  auto graph = controller.createGraph("Graph");
+  GraphModel graph_model(graph, controller);
+  auto branch = graph_model.addNode(tg::BranchNode::kTypeId);
+  auto target = graph_model.addNode(tgtest::kTestNodeTypeId);
+  auto other = graph_model.addNode(tgtest::kTestNodeTypeId);
+  QVERIFY(branch != nullptr);
+  QVERIFY(target != nullptr);
+  QVERIFY(other != nullptr);
+  TaskGraphModel model(&graph_model);
+
+  const QtNodes::NodeId branch_id = [&] {
+    for (const QtNodes::NodeId id : model.allNodeIds()) {
+      if (model.node(id) == branch) {
+        return id;
+      }
+    }
+    return QtNodes::InvalidNodeId;
+  }();
+  const QtNodes::NodeId target_id = [&] {
+    for (const QtNodes::NodeId id : model.allNodeIds()) {
+      if (model.node(id) == target) {
+        return id;
+      }
+    }
+    return QtNodes::InvalidNodeId;
+  }();
+  const QtNodes::NodeId other_id = [&] {
+    for (const QtNodes::NodeId id : model.allNodeIds()) {
+      if (model.node(id) == other) {
+        return id;
+      }
+    }
+    return QtNodes::InvalidNodeId;
+  }();
+  QVERIFY(branch_id != QtNodes::InvalidNodeId);
+  QVERIFY(target_id != QtNodes::InvalidNodeId);
+  QVERIFY(other_id != QtNodes::InvalidNodeId);
+
+  QCOMPARE(model.nodeData(branch_id, QtNodes::NodeRole::OutPortCount).toUInt(),
+           2u);
+  QCOMPARE(model.portData(branch_id, QtNodes::PortType::Out, 0,
+                          QtNodes::PortRole::Caption)
+               .toString(),
+           QString("then"));
+  QCOMPARE(model.portData(branch_id, QtNodes::PortType::Out, 1,
+                          QtNodes::PortRole::Caption)
+               .toString(),
+           QString("else"));
+
+  const QtNodes::ConnectionId then_link{branch_id, 0, target_id, kExecIn};
+  QVERIFY(model.connectionPossible(then_link));
+  model.addConnection(then_link);
+  const QtNodes::ConnectionId else_link{branch_id, 1, other_id, kExecIn};
+  QVERIFY(model.connectionPossible(else_link));
+  model.addConnection(else_link);
+  QCOMPARE(static_cast<int>(graph->controlEdges().size()), 2);
+  for (const tg::ControlConnection& edge : graph->controlEdges()) {
+    if (edge.to == target) {
+      QCOMPARE(edge.branch, 0);
+    }
+    if (edge.to == other) {
+      QCOMPARE(edge.branch, 1);
+    }
+  }
+}
+
+void TaskGraphModelTest::startControlFanOut() {
+  tg::Controller controller;
+  tgtest::RegisterTestTypes(controller);
+  controller.registerNodeType<tg::StartNode>();
+  auto graph = controller.createGraph("Graph");
+  GraphModel graph_model(graph, controller);
+  auto start = graph_model.addNode(tg::StartNode::kTypeId);
+  auto first = graph_model.addNode(tgtest::kTestNodeTypeId);
+  auto second = graph_model.addNode(tgtest::kTestNodeTypeId);
+  QVERIFY(start != nullptr);
+  QVERIFY(first != nullptr);
+  QVERIFY(second != nullptr);
+  TaskGraphModel model(&graph_model);
+
+  const auto id_of = [&model](const std::shared_ptr<tg::Node>& node) {
+    for (const QtNodes::NodeId id : model.allNodeIds()) {
+      if (model.node(id) == node) {
+        return id;
+      }
+    }
+    return QtNodes::InvalidNodeId;
+  };
+  const QtNodes::NodeId start_id = id_of(start);
+  const QtNodes::NodeId first_id = id_of(first);
+  const QtNodes::NodeId second_id = id_of(second);
+  QCOMPARE(model.nodeData(start_id, QtNodes::NodeRole::InPortCount).toUInt(),
+           0u);
+  QCOMPARE(model.nodeData(start_id, QtNodes::NodeRole::OutPortCount).toUInt(),
+           1u);
+
+  const QtNodes::ConnectionId a{start_id, 0, first_id, kExecIn};
+  const QtNodes::ConnectionId b{start_id, 0, second_id, kExecIn};
+  QVERIFY(model.connectionPossible(a));
+  model.addConnection(a);
+  QVERIFY(model.connectionPossible(b));
+  model.addConnection(b);
+  QCOMPARE(static_cast<int>(graph->controlEdges().size()), 2);
 }
 
 void TaskGraphModelTest::deleteNodeEmitsConnectionsFirst() {
@@ -458,6 +650,40 @@ void TaskGraphModelTest::loadNodeRestoresNode() {
   QCOMPARE(fixture.graph_model->nodePosition(restored.get()).x(), 12.0);
   QCOMPARE(fixture.graph_model->nodePosition(restored.get()).y(), 34.0);
   QCOMPARE(fixture.graph_model->nodeCount(), 2);
+}
+
+void TaskGraphModelTest::loadNodeRestoresEnumChoiceId() {
+  Fixture fixture;
+  auto node = fixture.graph_model->addNode(tgtest::kHintsNodeTypeId);
+  QVERIFY(node != nullptr);
+  QVERIFY(fixture.graph_model->setProperty(node, 1, 1));
+  const QtNodes::NodeId id = fixture.IdOf(node);
+  QVERIFY(id != QtNodes::InvalidNodeId);
+
+  const QJsonObject json = fixture.model->saveNode(id);
+  bool saw_enum = false;
+  for (const QJsonValue& value :
+       json.value("internal-data").toObject().value("properties").toArray()) {
+    const QJsonObject property = value.toObject();
+    if (property.value("name").toString() !=
+        QString::fromStdString(tgtest::kModeProperty)) {
+      continue;
+    }
+    saw_enum = true;
+    QVERIFY(property.value("valueType").toString() == QString("enum"));
+    QVERIFY(property.value("value").toString() == QString("b"));
+  }
+  QVERIFY(saw_enum);
+
+  QSignalSpy created(fixture.model.get(),
+                     &QtNodes::AbstractGraphModel::nodeCreated);
+  fixture.model->loadNode(json);
+  QCOMPARE(created.count(), 1);
+  const QtNodes::NodeId new_id =
+      created.front().at(0).value<QtNodes::NodeId>();
+  const auto restored = fixture.model->node(new_id);
+  QVERIFY(restored != nullptr);
+  QCOMPARE(std::get<int>(restored->getProperties()[1]->value), 1);
 }
 
 void TaskGraphModelTest::loadNodeAllocatesNewIdOnCollision() {

@@ -5,15 +5,15 @@ set(simple_core_dir "${CMAKE_CURRENT_SOURCE_DIR}/../simple-core")
 add_executable(simple-qt main.cpp
                          "${simple_core_dir}/AddNode.hpp"
                          "${simple_core_dir}/AddNode.cpp"
-                         "${simple_core_dir}/CastNode.hpp"
-                         "${simple_core_dir}/DoubleNode.hpp"
+                         "${simple_core_dir}/DemoVariableType.hpp"
                          "${simple_core_dir}/LabelNode.hpp"
                          "${simple_core_dir}/IntNode.hpp"
                          "${simple_core_dir}/IntNode.cpp"
                          "${simple_core_dir}/IntNodeData.hpp")
 
 target_include_directories(simple-qt PRIVATE "${simple_core_dir}")
-target_link_libraries(simple-qt PRIVATE taskgraph::Core taskgraph::Ui)
+target_link_libraries(simple-qt PRIVATE taskgraph::Core taskgraph::Ui
+                                         simple-ui-common)
 
 # 从构建目录直接运行时，Qt 平台插件要由 windeployqt 拷到 exe 旁。
 include("${PROJECT_SOURCE_DIR}/cmake/TaskgraphDeployQt.cmake")

@@ -17,6 +17,7 @@
 #include "taskgraph/Graph.hpp"
 #include "taskgraph/NodeRegistry.hpp"
 #include "taskgraph/ProjectFormat.hpp"
+#include "taskgraph/VariableTypeInfo.hpp"
 #include "taskgraph_export.h"
 
 namespace tg {
@@ -124,6 +125,20 @@ class TASKGRAPH_EXPORT Controller {
   std::shared_ptr<Node> createNode(const std::string& type_id) const;
   const std::vector<NodeTypeInfo>& nodeTypes() const;
 
+  /** \brief 登记一种图级变量类型；同 type.id 再次登记会覆盖。
+   *
+   *  应用必须在 openProject 前登记，否则工程里的变量初值无法解析。
+   */
+  void registerVariableType(VariableTypeInfo info);
+
+  /** \brief 已登记的变量类型（保持登记顺序）。 */
+  const std::vector<VariableTypeInfo>& variableTypes() const {
+    return _variable_types;
+  }
+
+  /** \brief 按 type id 查变量类型；未登记时返回 null。 */
+  const VariableTypeInfo* variableType(const std::string& type_id) const;
+
   const std::filesystem::path& projectRoot() const { return _project_root; }
   bool hasProjectRoot() const { return !_project_root.empty(); }
   const std::string& projectName() const { return _project_name; }
@@ -166,6 +181,7 @@ class TASKGRAPH_EXPORT Controller {
 
   std::vector<std::shared_ptr<Graph>> _graphs;
   NodeRegistry _node_registry;
+  std::vector<VariableTypeInfo> _variable_types;
   std::filesystem::path _project_root;
   std::string _project_name{"Untitled"};
   bool _dirty = false;

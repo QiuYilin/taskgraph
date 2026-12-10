@@ -30,8 +30,15 @@ inline constexpr float kFlowNodeSelRectFillAlpha = 0.25f;
 inline constexpr float kFlowNodeSelRectBorderAlpha = 0.50f;
 inline constexpr float kFlowPinRectFillAlpha = 0.35f;
 inline constexpr float kFlowPinRectBorderAlpha = 0.50f;
+// 节点底半透明，让节点下方的连线透出；沿用 imgui-node-editor 默认
+// StyleColor_NodeBg 的 alpha（200/255），与 UE 蓝图节点底一致。
+inline constexpr float kFlowNodeBackgroundAlpha = 200.0f / 255.0f;
 // 画布失焦时选中环仍保留 focus 蓝，只降低透明度。
 inline constexpr float kFlowInactiveSelectionBorderAlpha = 0.55f;
+// 条件 / 入口节点更方、变量节点更圆；标题色带按角色色铺在节点顶部。
+inline constexpr float kFlowControlNodeRoundingEpx = 2.0f;
+inline constexpr float kFlowVariableNodeRoundingEpx = 8.0f;
+inline constexpr float kFlowNodeHeaderAlpha = 0.22f;
 
 inline constexpr int kExplorerRenameStyleVarCount = 3;
 inline constexpr int kExplorerRenameStyleColorCount = 4;
@@ -403,12 +410,15 @@ static void ApplyFlowCanvasTheme(ax::NodeEditor::Style& editor_style,
   editor_style.NodePadding =
       ImVec4(kBetweenControlsEpx * ui_scale, kBetweenControlsEpx * ui_scale,
              kBetweenControlsEpx * ui_scale, kBetweenControlsEpx * ui_scale);
+  // 选中节点时，加粗描边它相连的所有边；非 0 即开启。
+  editor_style.HighlightConnectedLinks = 1.0f;
 
   editor_style.Colors[ax::NodeEditor::StyleColor_Bg] = ToImVec4(t.editor_background);
   editor_style.Colors[ax::NodeEditor::StyleColor_Grid] = ToImVec4(t.grid);
-  // 节点底略深于编辑区，同侧栏。
+  // 节点底取侧栏色并半透明，让下层连线透出；组底仍用实心侧栏色。
   editor_style.Colors[ax::NodeEditor::StyleColor_NodeBg] =
-      ToImVec4(t.sidebar_background);
+      ToImVec4(theme_detail::WithAlpha(t.sidebar_background,
+                                       kFlowNodeBackgroundAlpha));
   editor_style.Colors[ax::NodeEditor::StyleColor_NodeBorder] =
       ToImVec4(t.editor_group_border);
   editor_style.Colors[ax::NodeEditor::StyleColor_HovNodeBorder] =

@@ -11,9 +11,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <unordered_map>
+
+#include "taskgraph/ControlFlow.hpp"
 
 namespace {
 
@@ -288,6 +291,55 @@ TEST(WorkbenchClipboard, CopyKeepsInternalEdgeAndDropsExternal) {
                   kPasteY + (kRightY - kLeftY));
   EXPECT_EQ(EdgeCount(other), 1) << "贴过去的内部边还在";
   EXPECT_EQ(other.getNodes().size(), std::size_t{2});
+}
+
+TEST(WorkbenchClipboard, CopyKeepsInternalControlEdges) {
+  tg::Controller controller;
+  RegisterKind(controller);
+  controller.registerNodeType(
+      "BranchNode",
+      [] { return std::make_shared<tg::BranchNode>(); }, "Branch");
+  tg::Graph graph("Graph");
+  std::unordered_map<tg::Node*, tg::NodePose> poses;
+  auto a = AddKind(controller, graph, "Alpha", kLeftX, kLeftY, poses);
+  auto cond = std::static_pointer_cast<tg::BranchNode>(
+      controller.createNode("BranchNode"));
+  ASSERT_NE(cond, nullptr);
+  graph.addNode(cond);
+  graph.renameNode(cond, "Cond");
+  poses[cond.get()] = tg::NodePose{kRightX, kLeftY};
+  auto b = AddKind(controller, graph, "Beta", kRightX, kRightY, poses);
+  ASSERT_TRUE(graph.connectControl(a, cond));
+  ASSERT_TRUE(graph.connectControl(cond->else_out, b));
+
+  NodeClipboard clipboard;
+  ApplyNodeClipboard(NodeClipboardCommand::Copy, clipboard,
+                     {SampleOf(a, poses), SampleOf(cond, poses),
+                      SampleOf(b, poses)},
+                     controller, graph, {}, poses);
+  ASSERT_EQ(clipboard.control_edges.size(), std::size_t{2});
+
+  std::unordered_map<tg::Node*, tg::NodePose> pasted_poses;
+  tg::Graph other("Graph 2");
+  const NodeClipboardResult pasted = ApplyNodeClipboard(
+      NodeClipboardCommand::Paste, clipboard, {}, controller, other, {},
+      pasted_poses);
+  ASSERT_EQ(pasted.created.size(), std::size_t{3});
+  ASSERT_EQ(other.controlEdges().size(), std::size_t{2});
+  bool saw_plain = false;
+  bool saw_else = false;
+  for (const tg::ControlConnection& edge : other.controlEdges()) {
+    if (edge.from->getName() == "Alpha" && edge.to->getName() == "Cond" &&
+        edge.branch == kControlThenBranch) {
+      saw_plain = true;
+    }
+    if (edge.from->getName() == "Cond" && edge.to->getName() == "Beta" &&
+        edge.branch == kControlElseBranch) {
+      saw_else = true;
+    }
+  }
+  EXPECT_TRUE(saw_plain);
+  EXPECT_TRUE(saw_else);
 }
 
 TEST(WorkbenchClipboard, LinkOnlySelectionDoesNotReplaceClipboard) {
@@ -892,4 +944,44 @@ TEST(WorkbenchClipboard, CopiedGraphNameSuffixesAndAvoidsCollisions) {
   // 空源名用默认图名起底。
   std::vector<std::shared_ptr<tg::Graph>> empty_source_graphs;
   EXPECT_EQ(CopiedGraphName(empty_source_graphs, ""), "Graph_copy");
+}
+
+TEST(WorkbenchClipboard, EnsureGraphStartNodeAddsStartAndFansOutRoots) {
+  GraphClipboard clipboard;
+  clipboard.name = "Graph";
+  clipboard.valid = true;
+  clipboard.content.nodes = {
+      ClipboardNode{"A", "A", "", 0.0f, 0.0f, {}, {}},
+      ClipboardNode{"B", "B", "", 0.0f, 0.0f, {}, {}},
+      ClipboardNode{"C", "C", "", 0.0f, 0.0f, {}, {}},
+  };
+  // A -> C 已有一条控制边，C 不是控制根。
+  clipboard.content.control_edges = {
+      ClipboardControlEdge{0, 2, kControlPlainBranch}};
+
+  EnsureGraphStartNode(clipboard);
+  ASSERT_EQ(clipboard.content.nodes.size(), std::size_t{4});
+  EXPECT_EQ(clipboard.content.nodes.back().type_id,
+            std::string(tg::StartNode::kTypeId));
+  const std::size_t start_index = clipboard.content.nodes.size() - 1;
+  std::vector<std::size_t> targets;
+  for (const ClipboardControlEdge& edge : clipboard.content.control_edges) {
+    if (edge.from == start_index) {
+      targets.push_back(edge.to);
+    }
+  }
+  EXPECT_EQ(targets.size(), std::size_t{2})
+      << "Start 扇出到两个控制根 A / B";
+  EXPECT_NE(std::find(targets.begin(), targets.end(), std::size_t{0}),
+            targets.end());
+  EXPECT_NE(std::find(targets.begin(), targets.end(), std::size_t{1}),
+            targets.end());
+  EXPECT_EQ(std::find(targets.begin(), targets.end(), std::size_t{2}),
+            targets.end())
+      << "已有入边的 C 不是控制根";
+
+  EnsureGraphStartNode(clipboard);
+  EXPECT_EQ(clipboard.content.nodes.size(), std::size_t{4})
+      << "已有 Start 时不重复添加";
+  EXPECT_EQ(clipboard.content.control_edges.size(), std::size_t{3});
 }

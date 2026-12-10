@@ -156,6 +156,14 @@ void NodeLabelGeometryTest::textAccessors() {
   QCOMPARE(
       fixture.geometry->PortCaptionText(fixture.id, QtNodes::PortType::Out, 0),
       QString::fromStdString(tgtest::kOutputCaption));
+
+  // exec 端口没有类型名行，只显示功能名。
+  QCOMPARE(fixture.geometry->PortTypeName(fixture.id, QtNodes::PortType::In,
+                                          tgtest::kTestInputCount),
+           QString());
+  QCOMPARE(fixture.geometry->PortCaptionText(fixture.id, QtNodes::PortType::In,
+                                             tgtest::kTestInputCount),
+           QString("exec"));
 }
 
 QTEST_MAIN(NodeLabelGeometryTest)

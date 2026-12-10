@@ -1,5 +1,7 @@
 #pragma once
 
+#include "FlowCanvasLayout.hpp"
+#include "FlowNodeChrome.hpp"
 #include "I18n.hpp"
 #include "UiScale.hpp"
 
@@ -11,6 +13,7 @@ inline void Ui::ShowFlowCanvas() {
   }
   constexpr float kInitialNodeStepX = 220.0f;
   const auto& graphs = _controller.getGraphs();
+  const float ui_scale = UiScale();
   bool hold_new_node = false;
 
   // 主视口 Memento：画布 Begin 会改写 Pos / WorkPos，End 后写回。
@@ -90,6 +93,42 @@ inline void Ui::ShowFlowCanvas() {
   ax::NodeEditor::Begin("CanvasEditor");
   // 没有选中的图时不画节点。
   if (!graphs.empty()) {
+    // 换图时清掉 exec 引脚身份，避免节点地址复用后继承旧引脚。
+    const tg::Graph* const current_graph =
+        graphs[_focus.selected_graph_index()].get();
+    if (current_graph != _control_pin_graph) {
+      _control_pins.Clear();
+      _control_pin_graph = current_graph;
+    }
+    // 没有工程坐标的图（例如 demo）在首帧画完后按实测尺寸自动排版。
+    if (_auto_layout_pending.count(current_graph) != 0) {
+      flow_canvas_layout::PoseMap poses;
+      const auto size_of = [](const tg::Node& node) {
+        return ax::NodeEditor::GetNodeSize(ax::NodeEditor::NodeId(&node));
+      };
+      if (flow_canvas_layout::ArrangeGraph(*current_graph, ui_scale, size_of,
+                                           poses)) {
+        for (const auto& [node, pose] : poses) {
+          ax::NodeEditor::SetNodePosition(ax::NodeEditor::NodeId(node),
+                                          ImVec2(pose.x, pose.y));
+          _node_poses[node] = pose;
+        }
+        _auto_layout_pending.erase(current_graph);
+        _auto_layout_done.insert(current_graph);
+      }
+    }
+    bool all_nodes_missing_pose = !current_graph->getNodes().empty();
+    for (const auto& node : current_graph->getNodes()) {
+      if (node != nullptr &&
+          _node_poses.find(node.get()) != _node_poses.end()) {
+        all_nodes_missing_pose = false;
+        break;
+      }
+    }
+    if (all_nodes_missing_pose &&
+        _auto_layout_done.count(current_graph) == 0) {
+      _auto_layout_pending.insert(current_graph);
+    }
     // 左键按下时记下节点坐标，松开后比对；一次拖动只入一条命令。
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
         ImGui::IsWindowHovered(
@@ -104,8 +143,9 @@ inline void Ui::ShowFlowCanvas() {
       // 节点第一次出现才落位：有工程里的坐标用它，否则按列排。
       if (place_now) {
         constexpr float kInitialNodePositionY = 0.0f;
-        ImVec2 position{static_cast<float>(column) * kInitialNodeStepX,
-                        kInitialNodePositionY};
+        ImVec2 position{static_cast<float>(column) * kInitialNodeStepX *
+                            ui_scale,
+                        kInitialNodePositionY * ui_scale};
         const auto pose_it = _node_poses.find(node.get());
         if (pose_it != _node_poses.end()) {
           position.x = pose_it->second.x;
@@ -113,17 +153,33 @@ inline void Ui::ShowFlowCanvas() {
         }
         ax::NodeEditor::SetNodePosition(node_id, position);
       }
+      // 条件 / 变量节点按角色换边框色与圆角，普通节点沿用全局样式。
+      const FlowNodeChrome chrome = FlowNodeChromeFor(*node, UiScale());
+      if (chrome.has_accent) {
+        ax::NodeEditor::PushStyleColor(ax::NodeEditor::StyleColor_NodeBorder,
+                                       chrome.accent);
+        ax::NodeEditor::PushStyleVar(
+            ax::NodeEditor::StyleVar_NodeRounding,
+            chrome.rounding_epx * UiScale());
+      }
       // Begin / End：一个图节点。端口和连线都来自节点基类。
       ax::NodeEditor::BeginNode(node_id);
+      // 标题右边缘参与输出引脚对齐：标题长时右列也跟着靠右。
+      float title_right_edge = ImGui::GetCursorScreenPos().x;
       // 打开 Show Type Names 时，节点标题上方补一行 kind（type token 色）。
       if (_show_port_type_names && !node->typeId().empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text,
                               ToImVec4(theme_detail::CurrentTokens().editor_type_foreground));
         ImGui::TextUnformatted(node->typeId().c_str());
         ImGui::PopStyleColor();
+        title_right_edge =
+            (std::max)(title_right_edge, ImGui::GetItemRectMax().x);
       }
       ImGui::SetNextItemAllowOverlap();
       ImGui::TextUnformatted(node->getName().c_str());
+      title_right_edge = (std::max)(title_right_edge, ImGui::GetItemRectMax().x);
+      // 标题行结束位置：角色色带只铺到这里，kind 行开启时也包含在内。
+      const float header_bottom = ImGui::GetCursorScreenPos().y;
       // 关闭时悬停标题就给 kind；名称与 kind 相同时也保留，和端口行为一致。
       if (!_show_port_type_names && !node->typeId().empty() &&
           ImGui::IsItemHovered()) {
@@ -133,7 +189,40 @@ inline void Ui::ShowFlowCanvas() {
             ax::NodeEditor::CanvasToScreen(ImGui::GetItemRectMax()),
             UiScale());
       }
+      // 引脚分两列：左列 exec 输入在上、数据输入在下；右列 exec 输出在上、
+      // 数据输出在下，右列贴着节点右边缘。
+      bool left_column_has_item = ControlPinHasInput(*node);
+      if (!left_column_has_item) {
+        for (unsigned int port_index = 0; port_index < node->inputPortCount();
+             ++port_index) {
+          if (node->isInputShownAsPort(port_index)) {
+            left_column_has_item = true;
+            break;
+          }
+        }
+      }
       ImGui::BeginGroup();
+      if (ControlPinHasInput(*node)) {
+        const ControlPinKey* const input_key =
+            _control_pins.KeyFor(node.get(), ControlPinRole::Input);
+        // Begin / End：exec 输入引脚。身份是注册表里的控制引脚 key。
+        ax::NodeEditor::BeginPin(ax::NodeEditor::PinId(input_key),
+                                 ax::NodeEditor::PinKind::Input);
+        DrawControlPinRow(ControlPinRole::Input, *node, UiScale());
+        ax::NodeEditor::EndPin();
+        const tg::ControlJoinState join_state =
+            graphs[_focus.selected_graph_index()]->controlJoinState(node.get());
+        if (join_state != tg::ControlJoinState::None) {
+          ImGui::SameLine();
+          if (join_state == tg::ControlJoinState::Mixed) {
+            ImGui::TextColored(
+                ToImVec4(theme_detail::CurrentTokens().error_foreground),
+                "Join: %s", ControlJoinBadgeText(join_state));
+          } else {
+            ImGui::TextDisabled("Join: %s", ControlJoinBadgeText(join_state));
+          }
+        }
+      }
       for (unsigned int port_index = 0; port_index < node->inputPortCount();
            ++port_index) {
         // 属性模式下的输入槽不画引脚（输入口即属性）。
@@ -150,21 +239,78 @@ inline void Ui::ShowFlowCanvas() {
         ax::NodeEditor::EndPin();
       }
       ImGui::EndGroup();
-      ImGui::SameLine();
+      // 左列有内容才并到同一行；空左列直接新开一行，避免右列挤到标题行。
+      if (left_column_has_item) {
+        ImGui::SameLine();
+      }
       ImGui::BeginGroup();
+      const float ui_scale = UiScale();
+      const float data_pin_slot_width = kPortPinSlotWidthEpx * ui_scale;
+      const float control_pin_slot_width = kControlPinSlotWidthEpx * ui_scale;
+      const float pin_slot_height = kControlPinSlotHeightEpx * ui_scale;
+      const ImVec2 exec_band_min = ImGui::GetCursorScreenPos();
+      const std::vector<ControlPinRole> exec_output_roles =
+          ControlPinOutputRoles(*node);
+      // 先给 exec 输出留一条横带，数据输出行随后在它下面铺开。
+      if (!exec_output_roles.empty()) {
+        ImGui::Dummy(
+            ImVec2(control_pin_slot_width,
+                   pin_slot_height *
+                       static_cast<float>(exec_output_roles.size())));
+      }
+      // 右列两遍：先量所有数据输出标签，统一右边缘后再画引脚。
+      float right_content_edge =
+          (std::max)(exec_band_min.x + control_pin_slot_width, title_right_edge);
+      struct DeferredOutputRow {
+        const tg::Node::Port* port = nullptr;
+        PortRowLayout layout;
+      };
+      std::vector<DeferredOutputRow> output_rows;
+      output_rows.reserve(node->outputPortCount());
       for (unsigned int port_index = 0; port_index < node->outputPortCount();
            ++port_index) {
         const tg::Node::Port* port = node->outputPort(port_index);
+        const PortRowLayout layout = LayoutPortRow(
+            *port, false, _show_port_type_names, ui_scale, _type_popup);
+        type_changed |= layout.changed;
+        right_content_edge =
+            (std::max)(right_content_edge, layout.natural_right_edge);
+        output_rows.push_back(DeferredOutputRow{port, layout});
+      }
+      for (const DeferredOutputRow& row : output_rows) {
+        // 先把光标放到内容右边缘，再 BeginPin，pin 的 bounds 才落在这一行。
+        ImGui::SetCursorScreenPos(
+            ImVec2(right_content_edge - data_pin_slot_width, row.layout.pin_y));
         // Begin / End：输出引脚。身份就是基类里的端口对象。
-        ax::NodeEditor::BeginPin(ax::NodeEditor::PinId(port),
+        ax::NodeEditor::BeginPin(ax::NodeEditor::PinId(row.port),
                                  ax::NodeEditor::PinKind::Output);
-        const float ui_scale = UiScale();
-        type_changed |= DrawPortRow(*port, false, _show_port_type_names,
-                                    ui_scale, _type_popup);
+        DrawPortPinGlyph(row.port->data_type, ui_scale);
         ax::NodeEditor::EndPin();
+      }
+      float exec_y = exec_band_min.y;
+      for (ControlPinRole role : exec_output_roles) {
+        const ControlPinKey* const output_key =
+            _control_pins.KeyFor(node.get(), role);
+        // 先把光标放到内容右边缘，再 BeginPin，pin 的 bounds 才落在这一行。
+        ImGui::SetCursorScreenPos(
+            ImVec2(right_content_edge - control_pin_slot_width, exec_y));
+        // Begin / End：exec 输出引脚；条件节点两行 then/else。
+        ax::NodeEditor::BeginPin(ax::NodeEditor::PinId(output_key),
+                                 ax::NodeEditor::PinKind::Output);
+        // exec 三角和数据圆点共用同一条内容右边缘。
+        DrawControlPinRow(role, *node, ui_scale);
+        ax::NodeEditor::EndPin();
+        exec_y += pin_slot_height;
       }
       ImGui::EndGroup();
       ax::NodeEditor::EndNode();
+      if (chrome.has_accent) {
+        ax::NodeEditor::PopStyleColor();
+        ax::NodeEditor::PopStyleVar();
+        // 标题色带画在背景层：不参与布局，也不盖住文字和引脚。
+        DrawFlowNodeHeaderBand(node_id, chrome.accent, chrome.rounding_epx,
+                               UiScale(), header_bottom);
+      }
       if (type_changed) {
         graphs[_focus.selected_graph_index()]->refreshPortTypes(node);
         _controller.markDirty();
@@ -195,6 +341,23 @@ inline void Ui::ShowFlowCanvas() {
                              kDefaultLinkThickness);
       }
     }
+    // 控制边：源按条件分支选 then/else，目标恒为 exec 输入。
+    for (const tg::ControlConnection& edge :
+         graphs[_focus.selected_graph_index()]->controlEdges()) {
+      if (edge.from == nullptr || edge.to == nullptr) {
+        continue;
+      }
+      const ControlPinKey* const from_key = _control_pins.KeyFor(
+          edge.from.get(), ControlPinSourceRole(*edge.from, edge.branch));
+      const ControlPinKey* const to_key =
+          _control_pins.KeyFor(edge.to.get(), ControlPinRole::Input);
+      const bool weak = edge.strength == tg::ControlStrength::Weak;
+      ax::NodeEditor::Link(
+          ax::NodeEditor::LinkId(&edge), ax::NodeEditor::PinId(from_key),
+          ax::NodeEditor::PinId(to_key),
+          weak ? ControlEdgeWeakColor() : ControlEdgeColor(),
+          weak ? kWeakControlLinkThickness : kDefaultLinkThickness);
+    }
     // 上一帧贴上的节点这一帧才画进编辑器，这时再选中。
     SelectPastedNodes();
     // Begin / End：处理正在拉的新连线。合法时只调用图已有的 connect。
@@ -204,27 +367,89 @@ inline void Ui::ShowFlowCanvas() {
       // 两端都落到引脚上才判断能不能连。
       if (ax::NodeEditor::QueryNewLink(&start_pin, &end_pin) && start_pin &&
           end_pin) {
-        const OrientedLink link = OrientNewLink(
-            start_pin.AsPointer<tg::Node::Port>(),
-            end_pin.AsPointer<tg::Node::Port>());
-        // 方向、自环、露面方式、类型与重复边都由 Graph::canConnect 判断。
-        if (!graphs[_focus.selected_graph_index()]->canConnect(link.output,
-                                                               link.input)) {
-          ax::NodeEditor::RejectNewItem(LinkFailureColor(),
-                                        kDefaultLinkThickness);
-        } else if (ax::NodeEditor::AcceptNewItem(
-                       link.output != nullptr
-                           ? ColorForPortType(link.output->data_type)
-                           : LinkFailureColor(),
-                       kDefaultLinkThickness)) {
+        const ControlPinKey* const start_key =
+            _control_pins.FromPointer(start_pin.AsPointer<void>());
+        const ControlPinKey* const end_key =
+            _control_pins.FromPointer(end_pin.AsPointer<void>());
+        // 任一端是 exec 引脚时走控制边；一端数据一端 exec 直接拒绝。
+        if (start_key != nullptr || end_key != nullptr) {
+          const ControlPinKey* out_key = nullptr;
+          const ControlPinKey* in_key = nullptr;
+          if (start_key != nullptr && end_key != nullptr) {
+            if (ControlPinIsOutput(start_key->role) &&
+                end_key->role == ControlPinRole::Input) {
+              out_key = start_key;
+              in_key = end_key;
+            } else if (ControlPinIsOutput(end_key->role) &&
+                       start_key->role == ControlPinRole::Input) {
+              out_key = end_key;
+              in_key = start_key;
+            }
+          }
           auto& graph = graphs[_focus.selected_graph_index()];
-          if (graph->connect(link.output, link.input)) {
-            PushUndo(*graph,
-                     std::make_unique<ui::ConnectCommand>(ui::CaptureLink(
-                         *link.output->node, link.output->index,
-                         *link.input->node, link.input->index)),
-                     true);
-            _controller.markDirty();
+          const std::shared_ptr<tg::Node> from =
+              out_key != nullptr ? FindNodeInGraph(graph, out_key->node)
+                                 : nullptr;
+          const std::shared_ptr<tg::Node> to =
+              in_key != nullptr ? FindNodeInGraph(graph, in_key->node)
+                                : nullptr;
+          const int branch = out_key != nullptr &&
+                                     out_key->role == ControlPinRole::ElseOut
+                                 ? kControlElseBranch
+                                 : kControlThenBranch;
+          // 条件分支、Start 出边、重复边与运行中都由 core 的 canConnectControl 判断。
+          if (from == nullptr || to == nullptr ||
+              !graph->canConnectControl(from.get(), to.get(), branch)) {
+            ax::NodeEditor::RejectNewItem(LinkFailureColor(),
+                                          kDefaultLinkThickness);
+          } else if (ax::NodeEditor::AcceptNewItem(ControlEdgeColor(),
+                                                   kDefaultLinkThickness)) {
+            const bool connected =
+                from->isConditionNode()
+                    ? graph->connectControl(
+                          tg::Node::ExecOut{from.get(), branch}, to)
+                    : graph->connectControl(from, to);
+            if (connected) {
+              tg::ControlStrength strength = tg::ControlStrength::Strong;
+              for (const tg::ControlConnection& edge : graph->controlEdges()) {
+                if (edge.from.get() == from.get() &&
+                    edge.to.get() == to.get() && edge.branch == branch) {
+                  strength = edge.strength;
+                  break;
+                }
+              }
+              PushUndo(*graph,
+                       std::make_unique<ui::ConnectControlCommand>(
+                           ui::ControlLinkSnapshot{from->getName(),
+                                                   to->getName(), branch,
+                                                   strength}),
+                       true);
+              _controller.markDirty();
+            }
+          }
+        } else {
+          const OrientedLink link = OrientNewLink(
+              start_pin.AsPointer<tg::Node::Port>(),
+              end_pin.AsPointer<tg::Node::Port>());
+          // 方向、自环、露面方式、类型与重复边都由 Graph::canConnect 判断。
+          if (!graphs[_focus.selected_graph_index()]->canConnect(link.output,
+                                                                 link.input)) {
+            ax::NodeEditor::RejectNewItem(LinkFailureColor(),
+                                          kDefaultLinkThickness);
+          } else if (ax::NodeEditor::AcceptNewItem(
+                         link.output != nullptr
+                             ? ColorForPortType(link.output->data_type)
+                             : LinkFailureColor(),
+                         kDefaultLinkThickness)) {
+            auto& graph = graphs[_focus.selected_graph_index()];
+            if (graph->connect(link.output, link.input)) {
+              PushUndo(*graph,
+                       std::make_unique<ui::ConnectCommand>(ui::CaptureLink(
+                           *link.output->node, link.output->index,
+                           *link.input->node, link.input->index)),
+                       true);
+              _controller.markDirty();
+            }
           }
         }
       }
@@ -257,33 +482,85 @@ inline void Ui::ShowFlowCanvas() {
       }
       ax::NodeEditor::LinkId deleted_link_id;
       while (ax::NodeEditor::QueryDeletedLink(&deleted_link_id)) {
-        const tg::ConnectionInfo* const link =
-            deleted_link_id.AsPointer<tg::ConnectionInfo>();
-        std::shared_ptr<tg::Node> source;
         tg::Graph* const graph = graphs.empty()
                                      ? nullptr
                                      : graphs[_focus.selected_graph_index()].get();
-        // 连线身份是上游 outgoing 里的那条边；先抄出两端，再删，指针随后失效。
-        if (link == nullptr || graph == nullptr ||
-            !FindOutgoingConnection(*graph, link, source) ||
-            source == nullptr || link->adj == nullptr ||
+        // 运行中不改图；同步拒绝，避免出现「拖了但没边」的错帧。
+        if (graph == nullptr || graph->isRunning()) {
+          ax::NodeEditor::RejectDeletedItem();
+          continue;
+        }
+        const tg::ConnectionInfo* const link =
+            deleted_link_id.AsPointer<tg::ConnectionInfo>();
+        std::shared_ptr<tg::Node> source;
+        // 先按数据边解析；连线身份是上游 outgoing 里的那条边。
+        if (link != nullptr && FindOutgoingConnection(*graph, link, source) &&
+            source != nullptr && link->adj != nullptr) {
+          if (!ax::NodeEditor::AcceptDeletedItem(false)) {
+            ax::NodeEditor::RejectDeletedItem();
+            continue;
+          }
+          const std::shared_ptr<tg::Node> downstream = link->adj;
+          const unsigned int port_out = link->port_out;
+          const unsigned int port_in = link->port_in;
+          const ui::LinkSnapshot snapshot = ui::CaptureLink(
+              *source, port_out, *downstream, port_in);
+          if (_focus.selected_link() == link) {
+            _focus.ClearSelectedLink();
+          }
+          if (graph->disconnect(source->outputPort(port_out),
+                                downstream->inputPort(port_in))) {
+            PushUndo(*graph,
+                     std::make_unique<ui::DisconnectCommand>(snapshot), true);
+            _controller.markDirty();
+          }
+          continue;
+        }
+        // 数据边找不到，再按控制边解析；身份是 controlEdges() 里的元素地址。
+        const tg::ControlConnection* const candidate =
+            deleted_link_id.AsPointer<tg::ControlConnection>();
+        const tg::ControlConnection* edge = nullptr;
+        for (const tg::ControlConnection& candidate_edge :
+             graph->controlEdges()) {
+          if (&candidate_edge == candidate) {
+            edge = &candidate_edge;
+            break;
+          }
+        }
+        if (edge == nullptr || edge->from == nullptr || edge->to == nullptr ||
             !ax::NodeEditor::AcceptDeletedItem(false)) {
           ax::NodeEditor::RejectDeletedItem();
           continue;
         }
-        const std::shared_ptr<tg::Node> downstream = link->adj;
-        const unsigned int port_out = link->port_out;
-        const unsigned int port_in = link->port_in;
-        const ui::LinkSnapshot snapshot = ui::CaptureLink(
-            *source, port_out, *downstream, port_in);
-        if (_focus.selected_link() == link) {
-          _focus.ClearSelectedLink();
+        // 删前抄出两端与分支，erase 后 edge 地址失效。
+        const std::shared_ptr<tg::Node> from = edge->from;
+        const std::shared_ptr<tg::Node> to = edge->to;
+        const int branch = edge->branch;
+        if (_focus.selected_control_edge() == edge) {
+          _focus.ClearSelectedControlEdge();
         }
-        if (graph->disconnect(source->outputPort(port_out),
-                              downstream->inputPort(port_in))) {
+        tg::ControlStrength strength = tg::ControlStrength::Strong;
+        for (const tg::ControlConnection& edge : graph->controlEdges()) {
+          if (edge.from.get() == from.get() && edge.to.get() == to.get() &&
+              edge.branch == branch) {
+            strength = edge.strength;
+            break;
+          }
+        }
+        const bool disconnected =
+            from->isConditionNode()
+                ? graph->disconnectControl(
+                      tg::Node::ExecOut{from.get(), branch}, to)
+                : graph->disconnectControl(from, to);
+        if (disconnected) {
           PushUndo(*graph,
-                   std::make_unique<ui::DisconnectCommand>(snapshot), true);
+                   std::make_unique<ui::DisconnectControlCommand>(
+                       ui::ControlLinkSnapshot{from->getName(), to->getName(),
+                                               branch, strength}),
+                   true);
           _controller.markDirty();
+        } else {
+          ax::NodeEditor::RejectDeletedItem();
         }
       }
     }
@@ -293,7 +570,7 @@ inline void Ui::ShowFlowCanvas() {
                           library_keys.editor_focused);
     // 落点判定在菜单之前：编辑区右键取消时不再打开引脚、节点、空白菜单。
     const bool cancel_armed_place = UpdateArmedPlacement(graphs);
-    // 画布右键：引脚 / 节点 / 背景菜单（Suspend 后弹 ImGui）。
+    // 画布右键：引脚 / 节点 / 控制边 / 背景菜单（Suspend 后弹 ImGui）。
     // PinId 只在 ShowPinContextMenu 为真的那一帧有效，必须存进成员供后续帧画菜单。
     ax::NodeEditor::Suspend();
     // 浮窗盖在画布上时，右键不能落到画布菜单；Suspend 后仍要显式判断 hover。
@@ -318,6 +595,19 @@ inline void Ui::ShowFlowCanvas() {
         !cancel_armed_place) {
       _canvas_menu_node = context_node_id.AsPointer<tg::Node>();
       ImGui::OpenPopup("Canvas Node Menu");
+    }
+    // 控制边右键：只对控制边开转换菜单，数据边不弹。
+    ax::NodeEditor::LinkId context_link_id;
+    if (canvas_hovered &&
+        ax::NodeEditor::ShowLinkContextMenu(&context_link_id) &&
+        !cancel_armed_place && !graphs.empty()) {
+      const tg::ControlConnection* const edge =
+          context_link_id.AsPointer<tg::ControlConnection>();
+      if (edge != nullptr &&
+          FindControlEdge(*graphs[_focus.selected_graph_index()], edge)) {
+        _canvas_menu_control_edge = edge;
+        ImGui::OpenPopup("Canvas Control Link Menu");
+      }
     }
     if (canvas_hovered && ax::NodeEditor::ShowBackgroundContextMenu() &&
         !cancel_armed_place) {
@@ -361,6 +651,31 @@ inline void Ui::ShowFlowCanvas() {
       ImGui::EndPopup();
     } else {
       _canvas_menu_node = nullptr;
+    }
+    // Begin / End：控制边右键菜单，和 Qt 画布一致地切换 Strong / Weak。
+    if (ImGui::BeginPopup("Canvas Control Link Menu")) {
+      const std::shared_ptr<tg::Graph> menu_graph =
+          graphs.empty() ? nullptr : graphs[_focus.selected_graph_index()];
+      const tg::ControlConnection* const edge = _canvas_menu_control_edge;
+      if (edge != nullptr && menu_graph != nullptr && edge->from != nullptr &&
+          edge->to != nullptr && FindControlEdge(*menu_graph, edge)) {
+        const bool locked =
+            edge->from->isStartNode() || edge->from->isConditionNode();
+        const tg::ControlStrength current = edge->strength;
+        ImGui::TextDisabled("%s", tg::ui::Tr("Join Strength"));
+        if (ImGui::MenuItem(tg::ui::Tr("Strong"), nullptr,
+                            current == tg::ControlStrength::Strong, !locked)) {
+          SetControlStrengthFromUi(menu_graph, edge,
+                                   tg::ControlStrength::Strong);
+        }
+        if (ImGui::MenuItem(tg::ui::Tr("Weak"), nullptr,
+                            current == tg::ControlStrength::Weak, true)) {
+          SetControlStrengthFromUi(menu_graph, edge, tg::ControlStrength::Weak);
+        }
+      }
+      ImGui::EndPopup();
+    } else {
+      _canvas_menu_control_edge = nullptr;
     }
     if (ImGui::BeginPopup("Canvas Background Menu")) {
       // 与 Explorer / Qt 一致：空白右键先 New Node 再 Paste。
@@ -410,13 +725,24 @@ inline void Ui::ShowFlowCanvas() {
   const int selected_link_count = ax::NodeEditor::GetSelectedLinks(
       &selected_link_id, kSelectedLinkReadCount);
   const tg::ConnectionInfo* selected_link = nullptr;
+  const tg::ControlConnection* selected_control_edge = nullptr;
   std::shared_ptr<tg::Node> link_source;
   if (selected_link_count > 0 && !graphs.empty()) {
+    tg::Graph* const graph = graphs[_focus.selected_graph_index()].get();
     const tg::ConnectionInfo* const candidate =
         selected_link_id.AsPointer<tg::ConnectionInfo>();
-    if (FindOutgoingConnection(*graphs[_focus.selected_graph_index()],
-                               candidate, link_source)) {
+    if (FindOutgoingConnection(*graph, candidate, link_source)) {
       selected_link = candidate;
+    } else {
+      // 数据边找不到时，按控制边地址在 controlEdges() 里再确认一次。
+      const void* const control_candidate =
+          selected_link_id.AsPointer<void>();
+      for (const tg::ControlConnection& edge : graph->controlEdges()) {
+        if (&edge == control_candidate) {
+          selected_control_edge = &edge;
+          break;
+        }
+      }
     }
   }
   // 刚落下的节点还没进 _placed_nodes，这一帧不要用空的画布选中把它清掉。
@@ -444,6 +770,8 @@ inline void Ui::ShowFlowCanvas() {
     }
   } else if (!hold_new_node && selected_link != nullptr) {
     _focus.SetSelectedLink(selected_link);
+  } else if (!hold_new_node && selected_control_edge != nullptr) {
+    _focus.SetSelectedControlEdge(selected_control_edge);
   } else if (!hold_new_node) {
     _focus.SetSelectedNodeFromCanvas(nullptr);
   }

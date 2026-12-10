@@ -6,8 +6,8 @@
 #include <utility>
 #include <vector>
 
-#include <taskflow/taskflow.hpp>
 #include "taskgraph/ConnectionInfo.hpp"
+#include "taskgraph/Error.hpp"
 #include "taskgraph/NodeData.hpp"
 #include "taskgraph_export.h"
 namespace tg {
@@ -28,7 +28,9 @@ enum class PropertyPlacement { Table, Port };
 
 /** \brief 属性提示：编辑器样式、数值范围/步进与路径语义。
  *
- *  choices 存枚举标签，枚举值以 int 下标存进 PropertyValue。
+ *  choices 存枚举标签，枚举值以 int 下标存进 PropertyValue；下标只在本进程内
+ *  使用，存盘按 choice_ids 里的稳定身份写，读盘再找回当前下标。两者按位置
+ *  一一对应，永远等长。
  *  is_project_path 为真时 string 属性在存盘时参与工程相对路径换算。
  */
 struct PropertyHints {
@@ -38,6 +40,55 @@ struct PropertyHints {
   double step = 0.0; /**< 步进；<= 0 用默认。 */
   int decimals = -1; /**< 小数位数；< 0 用默认。 */
   std::vector<std::string> choices; /**< Enum 标签，值存 int 下标。 */
+  /** \brief 与 choices 对齐的稳定身份；存盘写这里，不写下标。 */
+  std::vector<std::string> choice_ids;
+
+  /** \brief 是否按枚举解释：编辑器是 Enum 且至少有一个标签。 */
+  bool isEnum() const {
+    return editor == PropertyEditor::Enum && !choices.empty();
+  }
+
+  /** \brief 枚举下标对应的稳定身份；下标非法时返回空串。 */
+  const std::string& choiceId(int index) const {
+    static const std::string kEmpty;
+    if (index < 0 || static_cast<std::size_t>(index) >= choice_ids.size()) {
+      return kEmpty;
+    }
+    return choice_ids[static_cast<std::size_t>(index)];
+  }
+
+  /** \brief 稳定身份对应的当前下标；找不到时返回 -1。 */
+  int choiceIndexById(const std::string& id) const {
+    for (std::size_t index = 0; index < choice_ids.size(); ++index) {
+      if (choice_ids[index] == id) {
+        return static_cast<int>(index);
+      }
+    }
+    return -1;
+  }
+
+  /** \brief 枚举定义是否满足对齐约束：标签为空时身份也为空；否则等长、
+   *  身份非空且互不重复。 */
+  bool hasValidChoices() const {
+    if (choices.empty()) {
+      return choice_ids.empty();
+    }
+    if (choice_ids.size() != choices.size()) {
+      return false;
+    }
+    for (std::size_t index = 0; index < choice_ids.size(); ++index) {
+      if (choice_ids[index].empty()) {
+        return false;
+      }
+      for (std::size_t other = index + 1; other < choice_ids.size(); ++other) {
+        if (choice_ids[index] == choice_ids[other]) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
   PropertyPlacement placement =
       PropertyPlacement::Table;   /**< 画在属性表还是端口类型行。 */
   bool is_project_path = true;    /**< string 是否按工程相对路径存。 */
@@ -114,6 +165,15 @@ class TASKGRAPH_EXPORT Node : public std::enable_shared_from_this<Node> {
     PropertyHints hints;
   };
 
+  /** \brief 条件节点的执行出口：指向本节点与分支下标（0=then，1=else）。
+   *
+   *  只用于 Graph::connectControl / disconnectControl，不携带数据，也不出现在端口表里。
+   */
+  struct ExecOut {
+    Node* node = nullptr;
+    int branch = 0;
+  };
+
   // 原生属性（非输入槽绑定）在 Property::bound_input_index 上的标记。
   static constexpr int kNativePropertyInputIndex = -1;
 
@@ -124,9 +184,70 @@ class TASKGRAPH_EXPORT Node : public std::enable_shared_from_this<Node> {
   Node(Node&&) = delete;
   Node& operator=(Node&&) = delete;
 
-public:
+ public:
   virtual void compute();
-  void computeAndUpdateData();
+
+  /** \brief 执行本节点一次：先 pull 输入端口，再 compute 并记录日志。
+   *
+   *  由 lowered taskflow 任务的 lambda 调用；不再向下游推送数据，下游由控制边调度。
+   */
+  void execute();
+
+  /** \brief 是否 lower 成 taskflow 条件任务。默认 false。
+   *
+   *  BranchNode 覆写为 true；分支目标由 Graph 在 lower 时按控制边建立。
+   */
+  virtual bool isConditionNode() const { return false; }
+
+  /** \brief 条件分支的 exec 输出短文案（branch 0=then，1=else）。 */
+  virtual const char* execOutputCaption(int branch) const {
+    return branch == 1 ? "else" : "then";
+  }
+
+  /** \brief 条件分支的 exec 输出悬停提示。 */
+  virtual const char* execOutputTooltip(int branch) const {
+    return branch == 1 ? "Else" : "Then";
+  }
+
+  /** \brief 是否是图唯一控制入口（Start）。默认 false。
+   *
+   *  StartNode 覆写为 true；lower 把它降成条件任务（多后继返回全部下标），使普通
+   *  控制出边成为弱依赖，从而启动图里的根与循环入口。Start 不是分支源，
+   *  isConditionNode 仍为 false。
+   */
+  virtual bool isStartNode() const { return false; }
+
+  /** \brief 条件任务返回的分支下标（0=then，1=else）。默认 0。
+   *
+   *  BranchNode 覆写为「谓词 ? 0 : 1」。在 execute 完成后调用。
+   */
+  virtual int conditionIndex() const { return 0; }
+
+  /** \brief 一次 run 开始前的重置钩子，默认空实现。
+   *
+   *  Graph 提交 run 之前在调用线程对本图所有节点各调用一次；循环节点在这里
+   *  重置迭代计数/累加器，配置属性不在这里改。
+   */
+  virtual void onRunStart() {}
+
+  /** \brief 是否纯数据源：只在 pull 时产出数据，不参与 lower 与控制边。
+   *
+   *  VariableGetNode 覆写为 true。纯数据源没有 exec 引脚，也不能出现在控制边
+   *  两端；它发出的数据边不要求控制路径。
+   */
+  virtual bool isPureDataSource() const { return false; }
+
+  /** \brief 是否读取图级变量（Variables 面板据此同步改名/改类型）。 */
+  virtual bool isVariableReader() const { return false; }
+
+  /** \brief 是否写入图级变量。 */
+  virtual bool isVariableWriter() const { return false; }
+
+  /** \brief 该节点引用的图级变量名；不引用变量时返回空串。 */
+  virtual std::string variableName() const { return {}; }
+
+  /** \brief 变量表改名时同步写入引用节点的变量名。 */
+  virtual void setVariableName(std::string) {}
 
   /** \brief 上游写入入端口（Template Method）：先同步绑定属性，再交给子类。
    *
@@ -262,6 +383,12 @@ public:
 
   const std::string& getName() const { return _name; }
 
+  /** \brief 所属图；未入图时为 null。
+   *
+   *  变量 Get/Set 从这张图读变量表与运行期存储。
+   */
+  Graph* owningGraph() const { return _graph; }
+
   /** \brief 节点类型 id（kind）；由注册表或构造函数声明，固定不变。 */
   const std::string& typeId() const { return _type_id; }
 
@@ -280,16 +407,10 @@ public:
    */
   void setRemark(std::string remark) { _remark = std::move(remark); }
 
-  /** \brief 设置节点显示名；若已挂到图上，同步任务名。
+  /** \brief 设置节点显示名；任务名在下一次 lower 时跟随。
    *  \param[in] name 新名称。
    */
-  virtual void setName(std::string name) {
-    _name = std::move(name);
-    // 已 emplace 过任务时，dump 和调度里显示的名字跟着改。
-    if (!_task.empty()) {
-      _task.name(_name);
-    }
-  }
+  virtual void setName(std::string name) { _name = std::move(name); }
 
   std::shared_ptr<Property> addProperty(std::string name, PropertyValue property) {
     return addProperty(std::move(name), std::move(property), PropertyHints{});
@@ -303,6 +424,19 @@ public:
    */
   std::shared_ptr<Property> addProperty(std::string name, PropertyValue property,
                                         PropertyHints hints) {
+    if (!hints.hasValidChoices()) {
+      throw NodeError("property '" + name +
+                      "' has invalid enum choices: choice_ids must align with "
+                      "choices, be non-empty and unique");
+    }
+    if (hints.isEnum()) {
+      const auto* index = std::get_if<int>(&property);
+      if (index == nullptr || *index < 0 ||
+          static_cast<std::size_t>(*index) >= hints.choices.size()) {
+        throw NodeError("property '" + name +
+                        "' has an initial value outside its enum choices");
+      }
+    }
     Property prop;
     prop.name = std::move(name);
     prop.value = std::move(property);
@@ -354,8 +488,12 @@ public:
   bool acceptsEdits() const;
   void syncInputPropertyFromData(unsigned int index,
                                  std::shared_ptr<NodeData> data);
+  /** \brief 按入边从上游拉取端口输入；无入边的端口写入 nullptr 清掉旧值。
+   *
+   *  属性露面的输入不拉取，compute 直接读绑定属性。每次 compute 前调用。
+   */
+  void pullIncoming();
 
-  tf::Task _task;
   std::list<ConnectionInfo> _previous;
   std::list<ConnectionInfo> _next;
   mutable bool _ports_ready = false;
@@ -367,7 +505,7 @@ public:
   std::string _type_id;
   std::string _remark;
   std::vector<std::shared_ptr<Property>> _properties;
-  // 所属图。只给 setProperty 找到断边入口；addNode 写入，removeNode 与 Graph 析构清空。
+  // 所属图。addNode 用它拒绝重复入图，setProperty 用它找断边入口；removeNode 与 Graph 析构清空。
   Graph* _graph = nullptr;
 };
 

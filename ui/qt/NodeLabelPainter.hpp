@@ -19,6 +19,8 @@ class NodeLabelPainter : public QtNodes::DefaultNodePainter {
 
  private:
   void DrawLabels(QPainter* painter, QtNodes::NodeGraphicsObject& ngo) const;
+  void DrawControlPins(QPainter* painter,
+                       QtNodes::NodeGraphicsObject& ngo) const;
 
   TaskGraphModel& _model;
 };

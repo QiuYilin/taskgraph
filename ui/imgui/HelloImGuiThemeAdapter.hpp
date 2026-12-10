@@ -173,6 +173,9 @@ inline Theme BuildTheme(const std::string& id, const ImGuiStyle& style) {
   t.tree_indent_guide = theme_detail::WithAlpha(border, kTreeIndentGuideAlpha);
 
   t.focus_border = accent.focus;
+  t.control_edge = theme_detail::ControlEdgeColorFor(kind);
+  t.control_edge_weak =
+      theme_detail::WithAlpha(t.control_edge, kControlEdgeWeakAlpha);
   t.error_foreground = accent.error;
   t.warning_foreground = accent.warning;
   t.description_foreground = text_disabled;

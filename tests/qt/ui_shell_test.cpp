@@ -40,6 +40,7 @@
 #include "GraphModel.hpp"
 #include "KeyboardShortcutsView.hpp"
 #include "ProjectModel.hpp"
+#include "TaskGraphModel.hpp"
 #include "TestNodes.hpp"
 #include "Theme.hpp"
 #include "UiColors.hpp"
@@ -174,6 +175,7 @@ class UiShellTest : public QObject {
   void canvasCreateUndoRedo();
   void showTypeNamesButtonFollowsTabsAndAction();
   void canvasCopyPasteUndoRedo();
+  void canvasControlEdgeRoutesThroughModel();
   void canvasCutUndoRestoresLinks();
   void explorerClipboardShortcuts();
   void explorerGraphUndoRedo();
@@ -515,6 +517,55 @@ void UiShellTest::canvasCopyPasteUndoRedo() {
   canvas->Redo();
   QCOMPARE(graph->nodeCount(), before + 2);
   QCOMPARE(EdgeCount(graph), edges_before + 1);
+}
+
+void UiShellTest::canvasControlEdgeRoutesThroughModel() {
+  UiHarness harness;
+  auto* project_model = harness.ui->findChild<ProjectModel*>();
+  auto* editor = harness.ui->findChild<EditorModel*>();
+  auto* tabs = dynamic_cast<EditorTabsView*>(
+      harness.ui->findChild<QTabWidget*>("EditorTabs"));
+  QVERIFY(project_model != nullptr);
+  QVERIFY(editor != nullptr);
+  QVERIFY(tabs != nullptr);
+
+  GraphModel* graph = project_model->graphModelAt(kGraphRow);
+  QVERIFY(graph != nullptr);
+  editor->openGraph(graph);
+  QCoreApplication::processEvents();
+  GraphCanvasView* canvas = tabs->currentCanvas();
+  QVERIFY(canvas != nullptr);
+  TaskGraphModel* model = canvas->model();
+  QVERIFY(model != nullptr);
+
+  auto left = graph->addNode(tgtest::kTestNodeTypeId);
+  auto right = graph->addNode(tgtest::kTestNodeTypeId);
+  QVERIFY(left != nullptr);
+  QVERIFY(right != nullptr);
+  QCoreApplication::processEvents();
+
+  const auto id_of = [model](const std::shared_ptr<tg::Node>& node) {
+    for (const QtNodes::NodeId id : model->allNodeIds()) {
+      if (model->node(id) == node) {
+        return id;
+      }
+    }
+    return QtNodes::InvalidNodeId;
+  };
+  const QtNodes::NodeId left_id = id_of(left);
+  const QtNodes::NodeId right_id = id_of(right);
+  QVERIFY(left_id != QtNodes::InvalidNodeId);
+  QVERIFY(right_id != QtNodes::InvalidNodeId);
+
+  const QtNodes::ConnectionId control{
+      left_id, tgtest::kTestOutputCount, right_id, tgtest::kTestInputCount};
+  QVERIFY(model->connectionPossible(control));
+  model->addConnection(control);
+  QCOMPARE(static_cast<int>(graph->graph()->controlEdges().size()), 1);
+  QVERIFY(model->connectionExists(control));
+
+  QVERIFY(model->deleteConnection(control));
+  QVERIFY(graph->graph()->controlEdges().empty());
 }
 
 void UiShellTest::canvasCutUndoRestoresLinks() {

@@ -200,8 +200,13 @@ void Ui::DeleteNodeFromExplorer(GraphModel* graph,
   nodes.push_back(ui::CaptureNodeSnapshot(*node, ToNodePose(position)));
   std::vector<ui::LinkSnapshot> links;
   ui::CaptureLinksForDeletion(samples, links);
+  std::vector<ui::ControlLinkSnapshot> control_links;
+  if (graph->graph() != nullptr) {
+    ui::CaptureControlLinksForDeletion(samples, *graph->graph(), control_links);
+  }
   auto command = std::make_unique<ui::DeleteNodesCommand>(
-      std::move(nodes), std::move(links), "Delete Node");
+      std::move(nodes), std::move(links), "Delete Node",
+      std::move(control_links));
   _editor_model->openGraph(graph);
   if (GraphCanvasView* canvas = _tabs != nullptr ? _tabs->canvasFor(graph)
                                                  : nullptr) {
@@ -381,6 +386,7 @@ void Ui::PasteExplorerGraph() {
   }
   GraphClipboard graph = *_graph_clipboard;
   graph.name = PasteGraphName(graph);
+  EnsureGraphStartNode(graph);
   PushProjectCommand(
       std::make_unique<ui::AddGraphCommand>(std::move(graph), "Paste Graph"));
   _tree->expandAll();
@@ -416,7 +422,8 @@ void Ui::ApplyNodeClipboard(NodeClipboardCommand command, GraphModel* graph,
   };
 
   if (command == NodeClipboardCommand::Copy) {
-    const NodeClipboard captured = CaptureNodeClipboard(samples);
+    const NodeClipboard captured =
+        CaptureNodeClipboard(samples, *graph->graph());
     // 只选连线/空白时不覆盖已有剪贴板，也不标脏。
     if (!captured.empty()) {
       *_node_clipboard = captured;
@@ -425,7 +432,8 @@ void Ui::ApplyNodeClipboard(NodeClipboardCommand command, GraphModel* graph,
   }
 
   if (command == NodeClipboardCommand::Cut) {
-    const NodeClipboard captured = CaptureNodeClipboard(samples);
+    const NodeClipboard captured =
+        CaptureNodeClipboard(samples, *graph->graph());
     if (captured.empty()) {
       return;
     }
@@ -441,8 +449,12 @@ void Ui::ApplyNodeClipboard(NodeClipboardCommand command, GraphModel* graph,
     }
     std::vector<ui::LinkSnapshot> links;
     ui::CaptureLinksForDeletion(samples, links);
+    std::vector<ui::ControlLinkSnapshot> control_links;
+    ui::CaptureControlLinksForDeletion(samples, *graph->graph(),
+                                       control_links);
     auto command = std::make_unique<ui::DeleteNodesCommand>(
-        std::move(nodes), std::move(links), "Cut Nodes");
+        std::move(nodes), std::move(links), "Cut Nodes",
+        std::move(control_links));
     _editor_model->openGraph(graph);
     if (GraphCanvasView* canvas = canvas_for_graph()) {
       canvas->PushCommand(std::move(command));
@@ -462,7 +474,8 @@ void Ui::ApplyNodeClipboard(NodeClipboardCommand command, GraphModel* graph,
     const NodeClipboard prepared =
         PrepareClipboardForPaste(*_node_clipboard, *graph->graph(), anchor);
     auto command = std::make_unique<ui::AddNodesCommand>(
-        prepared.nodes, prepared.edges, "Paste Nodes");
+        prepared.nodes, prepared.edges, "Paste Nodes",
+        prepared.control_edges);
     if (GraphCanvasView* canvas = canvas_for_graph()) {
       canvas->PushCommand(std::move(command));
     } else {
@@ -522,7 +535,7 @@ GraphClipboard Ui::CaptureGraph(GraphModel* graph) const {
     sample.y = static_cast<float>(position.y());
     samples.push_back(sample);
   }
-  captured.content = CaptureNodeClipboard(samples);
+  captured.content = CaptureNodeClipboard(samples, *graph->graph());
   return captured;
 }
 
@@ -558,6 +571,7 @@ void Ui::NewGraph() {
   // 名字提前用 NextGraphName 定死，撤销才能按名删。
   graph.name = NextGraphName(_project.getGraphs());
   graph.valid = true;
+  EnsureGraphStartNode(graph);
   PushProjectCommand(
       std::make_unique<ui::AddGraphCommand>(std::move(graph), "New Graph"));
   _tree->expandAll();
@@ -1275,6 +1289,16 @@ void Ui::RunGraph(GraphModel* graph) {
     return;
   }
   if (!_project.startRun(*graph->graph())) {
+    if (_status_message != nullptr) {
+      const std::optional<std::string> error =
+          graph->graph()->lastRunError();
+      _status_message->setText(
+          error.has_value()
+              ? QString::fromLatin1("Run failed: ") +
+                    QString::fromStdString(*error)
+              : QString::fromLatin1("Run failed"));
+    }
+    UpdateStatusBar();
     return;
   }
   if (_status_timer != nullptr) {

@@ -6,26 +6,32 @@
 
 # TaskGraph
 
-A C++17 wrapper around [taskflow](https://github.com/taskflow/taskflow) for data-flow graphs, with an optional workbench built on ImGui or Qt. Its main purpose is to make algorithms that break down into operator pipelines easier to write and debug: every operator is a typed node, an edge is a binding, and the whole pipeline can be edited, inspected and run as a graph.
+A C++17 wrapper around [taskflow](https://github.com/taskflow/taskflow) for data-flow graphs, with optional ImGui and Qt workbenches. Operators are typed nodes, edges are bindings, and a pipeline can be edited, inspected and run as a graph.
 
-It can also be seen as an integration of a few awesome C++ projects: taskflow for scheduling, and for the workbench either ImGui (run through Hello ImGui) with imgui-node-editor or Qt with QtNodes.
+Data edges only carry values. Control edges drive execution through taskflow's own primitives: Start, branch and loop nodes become condition tasks, and Strong/Weak edges become dependencies. Every runnable graph has one `StartNode`.
 
-Taskgraph currently satisfies ANF and acyclic term graphs: a graph is a first-order, single-assignment, acyclic term. An edge is a binding. One `run` computes the term's value.
+## Capabilities
+
+- **Data flow** — typed nodes, single-assignment inputs, acyclic data edges, properties with hints, port/property switching.
+- **Control flow** — Start, branch, loops and predicates, lowered faithfully to native taskflow.
+- **Projects** — graph variables, node notes, control-edge strengths.
+- **Workbenches** — ImGui on Hello ImGui with English/中文, and a Qt subset; both edit control edges.
+- **Packaging** — `find_package(taskgraph COMPONENTS Core Ui)` with flat `Ui` headers and an install consumer in CI.
+
+Details: [UI](docs/ui.md), [logging](docs/logging.md), [node descriptions and language switching](docs/node-description-i18n.md).
 
 ## Modules
 
 | Path | Target | Contents |
 | --- | --- | --- |
 | `core/` | `taskgraph::Core` | `Controller`, `Graph`, `Node`, node data, project I/O and logging; no UI dependencies. |
-| `ui/model/` | `taskgraph::UiModel` | Header-only, backend-neutral state shared by both workbenches: session, themes, explorer/edits/clipboard logic, node catalog, path dialog. |
+| `ui/model/` | `taskgraph::UiModel` | Header-only, backend-neutral state shared by both workbenches. |
 | `ui/imgui/` | `taskgraph::Ui` | ImGui workbench on Hello ImGui: docking plus an imgui-node-editor canvas. |
 | `ui/qt/` | `taskgraph::Ui` | Qt workbench: Qt 6 widgets, a QtNodes canvas, and a Qt-Advanced-Docking-System shell. |
 | `examples/` | — | `simple-core`, `simple-ui` (ImGui), `simple-qt` (Qt). |
 | `tests/` | — | `core/` (gtest), `ui/` (gtest, ImGui only), `qt/` (QtTest). |
 
 Only one workbench is built at a time; `TASKGRAPH_UI` selects it.
-
-Core logging conventions (levels, categories, automatic node logs, threading) are in [docs/logging.md](docs/logging.md).
 
 # Dependencies
 
@@ -105,7 +111,7 @@ ctest --test-dir build -C Debug --output-on-failure
 
 ## core
 
-Build a graph with `tg::Controller` / `tg::Graph`, connect ports by caption names (`outport.out_data`, `inport.lhs`, …) and the data type (`connect<IntData_t>`), and `run`. A handwritten literal uses `setProperty<IntData_t>(input, value)`, naming the data type the same way as `connect`. It writes that input, disconnects incoming edges, and shows the slot as a property. Assigning to `inport` does not compile. A setting that is not an input yet is a `Prop<T>`, written with the same `setProperty`. No window required; pair core with another UI if you prefer. `addNode` ignores a node that already belongs to a graph. `connect` rejects a second source on the same input and any edge that would close a cycle. Data edges between the same two nodes share one schedule edge, removed with the last of those data edges. The editor and saved projects still call the runtime `connect` on port pointers; a mismatched `DataT` in handwritten code does not compile.
+Build a graph with `tg::Controller` / `tg::Graph`: connect typed ports with `connect<DataT>`, write literals with `setProperty<DataT>`, add execution order with `connectControl`, then `run`. A runnable graph needs exactly one `tg::StartNode`; `prepareRun` checks control paths and strengths before lowering. Control nodes live in `taskgraph/ControlFlow.hpp`. No window is required.
 
 ```
 #include "taskgraph/taskgraph.hpp"
@@ -123,6 +129,8 @@ int main() {
     auto node3 = graph->createNode<AddNode>();
     graph->connect<IntData_t>(node1->outport.out_data, node3->inport.lhs);
     graph->connect<IntData_t>(node2->outport.out_data, node3->inport.rhs);
+    graph->connectControl(node1, node3);
+    graph->connectControl(node2, node3);
     if (const auto error = project.tryRun(*graph)) {
         std::cerr << *error << '\n';
         return 1;
@@ -136,21 +144,15 @@ int main() {
 }
 ```
 
-0.3.0 adds `double` property values and `PropertyHints` (`editor`, `min`/`max`/`step`/`decimals`, enum `choices`, `is_project_path`); `registerNodeType<NodeT>(caption, category)` groups the palette and node menu by category; and `Node::refreshPortTypes()` lets a node change its port types from a property (incompatible edges are dropped). Project files are version 3 and still load v1/v2. The CMake install package works with `find_package(taskgraph COMPONENTS Core Ui)`: `taskgraph::Ui` exports the flat Ui/UiModel header roots, and CI builds a minimal consumer against the installed package.
-
-0.5.0 moves the ImGui workbench onto Hello ImGui and adds the editor features built on it. `tg::NodeTypeText` registers a localized category, English/Chinese description and documentation URL; the workbench switches **English / 中文** at runtime and stores the choice in `session.json` (`ui_language`), shipping `NotoSansSC-Regular.otf` (OFL) under `ui/imgui/assets/fonts` (call `taskgraph_ui_copy_assets(target)` to copy `assets/` next to the executable). Downstream apps extend the switch with `tg::ui::RegisterTranslations({{"English", "中文"}})` and show strings through `tg::ui::Tr`; see [docs/node-description-i18n.md](docs/node-description-i18n.md). The secondary sidebar gains a **Description** tab with **Open Documentation**, the activity bar gains an editable **Node Catalog** stored in the per-app config directory, node kinds accept description overrides (`node_type_descriptions.json`), and nodes carry per-node notes saved in the project. Project files are version 4 and still load v1/v2/v3. The Qt workbench aligns **Show Type Names** with ImGui.
-
 ## core + ui
 
-Same `tg::Controller`: register kinds and open a project on **core**, then wrap with `Ui` and `Run()` for the workbench. Two backends share the same core and models; the interaction details for both are in [`docs/ui.md`](docs/ui.md). Run in the workbench only starts the current graph and returns to the event loop. `tryRun` still waits until that graph finishes. A graph that is still running cannot be edited; other graphs can run at the same time. The next paint shows a node's output in Monitor once that node's task returns.
-
-`Ui` takes an optional application name as its second constructor argument; it selects the per-app user-config directory for `session.json` and the Node Catalog. It defaults to `taskgraph`; the examples pass `simple-ui` / `simple-qt`, and downstream apps should pass their own product name instead of sharing example data.
+Register kinds and open a project on core, then wrap with `Ui` and call `Run()`. Run starts the current graph and returns to the event loop; `tryRun` waits for it. `Ui`'s optional second argument is the per-app config name (default `taskgraph`; the examples use `simple-ui` / `simple-qt`).
 
 ![simple-ui example (ImGui build)](docs/images/simple-ui.png)
 
 ### ImGui build
 
-The default backend: a docking workbench on Hello ImGui with an activity bar, Explorer/Search, a user-editable Node Catalog, per-kind and per-node notes, an imgui-node-editor canvas, the Properties table, the Output panel, and the Dark / Light themes. Its dependencies are lightweight — Hello ImGui, imgui, imgui-node-editor, and GLFW/OpenGL — so it does not pull in a full widget toolkit like the Qt build. They are also permissively licensed (MIT/zlib/OFL), so there is no LGPL/GPL obligation or commercial Qt license to work around.
+Default backend: a docking workbench on Hello ImGui (activity bar, Explorer/Search, Node Catalog, Description, Properties, Output, Monitor, Variables, Dark/Light, English/中文) with an imgui-node-editor canvas. Dependencies are lightweight and permissively licensed (MIT/zlib/OFL). Canvas wire routing is constrained by `imgui-node-editor` and will be revisited when that library reaches 0.10.
 
 ```
 #include "taskgraph/taskgraph.hpp"
@@ -170,7 +172,7 @@ int main() {
 
 ### Qt build
 
-`TASKGRAPH_UI=qt`. A `QMainWindow` with Qt-Advanced-Docking-System docks and a QtNodes canvas; the program owns the `QApplication` and event loop. The Qt frontend is not covered by CI (CI only builds and tests the ImGui backend); it is verified locally and may contain issues.
+`TASKGRAPH_UI=qt`: `QMainWindow` with Qt-Advanced-Docking-System docks and a QtNodes canvas. The canvas edits control edges; the Variables panel and other ImGui-only features are missing. Qt is verified locally, not in CI.
 
 ```
 #include "taskgraph/taskgraph.hpp"
@@ -194,4 +196,4 @@ int main(int argc, char** argv) {
 
 ### Why two UI backends
 
-One reason for writing two is to show that the core is not tied to any UI framework: `taskgraph::Core` has no UI dependency, and both backends are just observers over the same models. ImGui's immediate mode makes UI code easy to keep refining with AI: the frame is rebuilt from the current state every time, so a change stays local and shows up at once. The Qt build follows model/view, and the latest QtNodes supports MVD. With that separation, AI can implement and extend the UI very quickly. For reuse, the ImGui frontend runs on Hello ImGui and uses specs and adapters over native `ImGui::Begin` windows (panels, monitors, and view windows) and a native tab bar for editor tabs. Qt uses object-oriented MVD (model / view / delegate) for the workbench, and ADS docks for Monitor windows.
+`taskgraph::Core` has no UI dependency; both frontends observe the same models. ImGui's immediate mode keeps UI changes local and quick to iterate; Qt uses model/view/delegate and ADS docks.

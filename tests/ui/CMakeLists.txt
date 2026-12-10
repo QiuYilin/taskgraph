@@ -14,6 +14,10 @@
 # node_catalog_focus_test：Node Catalog 左右键焦点与右键菜单路由。
 # node_type_descriptions_test：用户覆盖节点类型说明的读写与解析。
 # window_buttons_test：各停靠窗口 / 编辑区页签的标题栏和关闭按钮仍在。
+# control_pin_test：画布 exec 引脚悬停 tooltip 锚在引脚旁。
+# flow_canvas_pin_edge_test：画布所有节点的输入 / 输出引脚贴内容边。
+# flow_canvas_layout_test：没有坐标的图按控制边自动排版，列不重叠。
+# flow_node_chrome_test：条件 / 变量节点的角色色、圆角与标题色带。
 
 find_package(GTest CONFIG REQUIRED)
 include(GoogleTest)
@@ -91,3 +95,19 @@ taskgraph_add_ui_gtest(node_type_descriptions_test)
 add_executable(window_buttons_test window_buttons_test.cpp)
 target_link_libraries(window_buttons_test PRIVATE taskgraph::Core taskgraph::Ui)
 taskgraph_add_ui_gtest(window_buttons_test)
+
+add_executable(control_pin_test control_pin_test.cpp)
+target_link_libraries(control_pin_test PRIVATE taskgraph::Ui)
+taskgraph_add_ui_gtest(control_pin_test)
+
+add_executable(flow_canvas_pin_edge_test flow_canvas_pin_edge_test.cpp)
+target_link_libraries(flow_canvas_pin_edge_test PRIVATE taskgraph::Core taskgraph::Ui)
+taskgraph_add_ui_gtest(flow_canvas_pin_edge_test)
+
+add_executable(flow_canvas_layout_test flow_canvas_layout_test.cpp)
+target_link_libraries(flow_canvas_layout_test PRIVATE taskgraph::Core taskgraph::Ui)
+taskgraph_add_ui_gtest(flow_canvas_layout_test)
+
+add_executable(flow_node_chrome_test flow_node_chrome_test.cpp)
+target_link_libraries(flow_node_chrome_test PRIVATE taskgraph::Core taskgraph::Ui)
+taskgraph_add_ui_gtest(flow_node_chrome_test)

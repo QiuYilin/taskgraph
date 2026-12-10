@@ -4,6 +4,7 @@
 #include <QtNodes/Definitions>
 #include <QtNodes/GraphicsView>
 #include <QtNodes/UndoCommands>
+#include <QtNodes/internal/ConnectionGraphicsObject.hpp>
 #include <QtNodes/internal/NodeGraphicsObject.hpp>
 
 #include <QAction>
@@ -30,6 +31,7 @@
 #include <vector>
 
 #include "ContextMenuSpec.hpp"
+#include "ControlConnectionPainter.hpp"
 #include "GraphModel.hpp"
 #include "NodeLabelGeometry.hpp"
 #include "NodeLabelPainter.hpp"
@@ -53,6 +55,8 @@ GraphCanvasView::GraphCanvasView(GraphModel* graph, QWidget* parent)
       std::make_unique<NodeLabelGeometry>(*_model, _view->font()));
   _geometry = dynamic_cast<NodeLabelGeometry*>(&_scene->nodeGeometry());
   _scene->setNodePainter(std::make_unique<NodeLabelPainter>(*_model));
+  _scene->setConnectionPainter(
+      std::make_unique<ControlConnectionPainter>(*_model));
   _model->RefreshNodeGeometry();
 
   auto* layout = new QVBoxLayout(this);
@@ -255,7 +259,35 @@ bool GraphCanvasView::eventFilter(QObject* watched, QEvent* event) {
                on_scene_context_menu) {
       auto* context = static_cast<QContextMenuEvent*>(event);
       const QPointF scene_position = _view->mapToScene(context->pos());
-      // 空白处的右键交给上层（New Node）；节点/连线上保留默认菜单。
+      // 控制边右键：直接切换 Strong/Weak；节点/空白仍交给默认逻辑。
+      const QList<QGraphicsItem*> hit_items = _scene->items(scene_position);
+      for (QGraphicsItem* item : hit_items) {
+        if (item == nullptr ||
+            item->type() != QtNodes::ConnectionGraphicsObject::Type) {
+          continue;
+        }
+        auto* connection =
+            static_cast<QtNodes::ConnectionGraphicsObject*>(item);
+        const QtNodes::ConnectionId connection_id = connection->connectionId();
+        if (_model == nullptr || !_model->IsControlConnection(connection_id)) {
+          break;
+        }
+        QMenu menu(_view);
+        QAction* const strong = menu.addAction(tr("Make Strong"));
+        QAction* const weak = menu.addAction(tr("Make Weak"));
+        const tg::ControlStrength current =
+            _model->ControlStrengthForConnection(connection_id);
+        strong->setEnabled(current != tg::ControlStrength::Strong);
+        weak->setEnabled(current != tg::ControlStrength::Weak);
+        QAction* const chosen = menu.exec(context->globalPos());
+        if (chosen == strong || chosen == weak) {
+          _model->SetControlStrength(
+              connection_id, chosen == strong ? tg::ControlStrength::Strong
+                                              : tg::ControlStrength::Weak);
+        }
+        return true;
+      }
+      // 空白处的右键交给上层（New Node）；节点上保留默认菜单。
       if (_scene->items(scene_position).isEmpty()) {
         on_scene_context_menu(scene_position);
         return true;

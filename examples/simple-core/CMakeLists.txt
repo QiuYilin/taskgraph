@@ -1,9 +1,7 @@
 add_executable(simple-core main.cpp
                           AddNode.hpp
                           AddNode.cpp
-                          CastNode.hpp
-                          DoubleNode.hpp
-                          GainNode.hpp
+                          DemoVariableType.hpp
                           LabelNode.hpp
                           IntNode.hpp
                           IntNode.cpp

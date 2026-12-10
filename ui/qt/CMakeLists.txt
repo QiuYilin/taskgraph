@@ -15,6 +15,8 @@ set(PRIVATE_HEADER_FILES
     ProjectRowDelegate.hpp
     TaskGraphModel.hpp
     GraphCanvasView.hpp
+    ControlPorts.hpp
+    ControlConnectionPainter.hpp
     NodeLabelGeometry.hpp
     NodeLabelPainter.hpp
     PropertyModel.hpp
@@ -37,6 +39,7 @@ set(SOURCE_FILES
     ProjectRowDelegate.cpp
     TaskGraphModel.cpp
     GraphCanvasView.cpp
+    ControlConnectionPainter.cpp
     NodeLabelGeometry.cpp
     NodeLabelPainter.cpp
     PropertyModel.cpp

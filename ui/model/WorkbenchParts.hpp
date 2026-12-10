@@ -301,6 +301,8 @@ inline bool DockIdMatchesWindowName(const char* window_name,
   return std::strcmp(id, dock_id) == 0;
 }
 
+enum class ViewWindowMenu { View, Graph };
+
 // 独立视图窗口：由前端开窗，默认浮动，也可拖进停靠区。
 // open_on_first_run 只决定从未记录过开关状态时是否打开。
 struct ViewWindow {
@@ -309,6 +311,7 @@ struct ViewWindow {
   bool open = false;
   bool open_on_first_run = false;
   std::function<void()> draw;
+  ViewWindowMenu menu = ViewWindowMenu::View;
 
   std::string window_name() const { return title + kWindowIdSeparator + id; }
   std::string command_id() const { return std::string("view.") + id; }

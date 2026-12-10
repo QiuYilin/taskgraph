@@ -89,6 +89,39 @@ bool QtUndoTarget::Disconnect(const LinkSnapshot& link) {
   return _graph.disconnect(from, link.port_out, to, link.port_in);
 }
 
+bool QtUndoTarget::ConnectControl(const ControlLinkSnapshot& link) {
+  auto from = FindNode(link.from);
+  auto to = FindNode(link.to);
+  if (from == nullptr || to == nullptr) {
+    return false;
+  }
+  if (!_graph.connectControl(from, to, link.branch)) {
+    return false;
+  }
+  _graph.setControlStrength(from, to, link.branch, link.strength);
+  return true;
+}
+
+bool QtUndoTarget::SetControlStrength(const std::string& from_name,
+                                      const std::string& to_name, int branch,
+                                      tg::ControlStrength strength) {
+  auto from = FindNode(from_name);
+  auto to = FindNode(to_name);
+  if (from == nullptr || to == nullptr) {
+    return false;
+  }
+  return _graph.setControlStrength(from, to, branch, strength);
+}
+
+bool QtUndoTarget::DisconnectControl(const ControlLinkSnapshot& link) {
+  auto from = FindNode(link.from);
+  auto to = FindNode(link.to);
+  if (from == nullptr || to == nullptr) {
+    return false;
+  }
+  return _graph.disconnectControl(from, to, link.branch);
+}
+
 bool QtUndoTarget::MoveNode(const std::string& name, tg::NodePose pose) {
   auto node = FindNode(name);
   if (node == nullptr) {
@@ -146,7 +179,7 @@ bool ProjectUndoTarget::AddGraph(const GraphClipboard& graph) {
   // 整图内容复用 AddNodesCommand + QtUndoTarget：节点、属性、露面、坐标、内部边。
   QtUndoTarget node_target(*created);
   AddNodesCommand command(graph.content.nodes, graph.content.edges,
-                          "Restore Graph");
+                          "Restore Graph", graph.content.control_edges);
   command.Apply(node_target);
   if (!graph.name.empty()) {
     _model.renameGraph(created, graph.name);

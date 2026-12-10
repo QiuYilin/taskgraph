@@ -3,6 +3,7 @@
 // 路径辅助、无位姿保存、自动命名与改名、v1 去重、载入丢掉不相容连线、
 // 按类型登记的界面名、createGraph 建图并登记。
 
+#include "taskgraph/ControlFlow.hpp"
 #include "taskgraph/Controller.hpp"
 #include "taskgraph/Graph.hpp"
 #include "taskgraph/Node.hpp"
@@ -12,6 +13,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -136,6 +138,94 @@ class PlainKind : public tg::Node {
   }
 };
 
+class EnumNode : public tg::Node {
+ public:
+  static constexpr const char* kTypeId = "EnumNode";
+  static constexpr const char* kModeProperty = "mode";
+
+  EnumNode() {
+    setTypeId(kTypeId);
+    tg::PropertyHints hints;
+    hints.editor = tg::PropertyEditor::Enum;
+    hints.choices = {"A", "B", "C"};
+    hints.choice_ids = {"a", "b", "c"};
+    _mode = addProperty(kModeProperty, 0, hints);
+  }
+
+  void onSetInPortData(unsigned int, std::shared_ptr<tg::NodeData>) override {}
+
+  std::shared_ptr<tg::NodeData> getOutPortData(unsigned int) override {
+    return nullptr;
+  }
+
+  std::shared_ptr<Property> mode() const { return _mode; }
+
+ private:
+  std::shared_ptr<Property> _mode;
+};
+
+class ReorderedEnumNode : public tg::Node {
+ public:
+  static constexpr const char* kTypeId = "ReorderedEnumNode";
+
+  ReorderedEnumNode() {
+    setTypeId(kTypeId);
+    tg::PropertyHints hints;
+    hints.editor = tg::PropertyEditor::Enum;
+    hints.choices = {"C", "B", "A"};
+    hints.choice_ids = {"c", "b", "a"};
+    _mode = addProperty(EnumNode::kModeProperty, 0, hints);
+  }
+
+  void onSetInPortData(unsigned int, std::shared_ptr<tg::NodeData>) override {}
+
+  std::shared_ptr<tg::NodeData> getOutPortData(unsigned int) override {
+    return nullptr;
+  }
+
+  std::shared_ptr<Property> mode() const { return _mode; }
+
+ private:
+  std::shared_ptr<Property> _mode;
+};
+
+class EnumInputNode : public tg::Node {
+ public:
+  static constexpr const char* kTypeId = "EnumInputNode";
+
+  EnumInputNode() {
+    setTypeId(kTypeId);
+    const auto property = inputProperty(0);
+    property->name = "mode";
+    property->hints.editor = tg::PropertyEditor::Enum;
+    property->hints.choices = {"A", "B"};
+    property->hints.choice_ids = {"a", "b"};
+    property->value = 1;
+  }
+
+  unsigned int nFixedPorts(tg::PortType port_type) const override {
+    return port_type == tg::PortType::In ? 1 : 0;
+  }
+
+  tg::NodeDataType fixedDataType(tg::PortType port_type,
+                                 unsigned int) const override {
+    if (port_type == tg::PortType::In) {
+      return TestIntData{}.type();
+    }
+    return {};
+  }
+
+  const char* fixedPortId(tg::PortType port_type, unsigned int) const override {
+    return port_type == tg::PortType::In ? "mode" : "";
+  }
+
+  void onSetInPortData(unsigned int, std::shared_ptr<tg::NodeData>) override {}
+
+  std::shared_ptr<tg::NodeData> getOutPortData(unsigned int) override {
+    return nullptr;
+  }
+};
+
 const tg::NodeTypeInfo* FindNodeType(const tg::Controller& controller,
                                      const std::string& type_id) {
   for (const tg::NodeTypeInfo& info : controller.nodeTypes()) {
@@ -153,6 +243,13 @@ void RegisterTypes(tg::Controller& controller) {
                               [] { return std::make_shared<SinkNode>(); });
   controller.registerNodeType("TextSinkNode",
                               [] { return std::make_shared<TextSinkNode>(); });
+  controller.registerNodeType(EnumNode::kTypeId,
+                              [] { return std::make_shared<EnumNode>(); });
+  controller.registerNodeType(ReorderedEnumNode::kTypeId, [] {
+    return std::make_shared<ReorderedEnumNode>();
+  });
+  controller.registerNodeType(EnumInputNode::kTypeId,
+                              [] { return std::make_shared<EnumInputNode>(); });
 }
 
 std::filesystem::path MakeTempRoot(const char* leaf) {
@@ -163,6 +260,40 @@ std::filesystem::path MakeTempRoot(const char* leaf) {
   std::filesystem::create_directories(root, error);
   EXPECT_FALSE(error) << "create temp project root";
   return root;
+}
+
+// 写一个只含单个枚举节点的 v6 工程，属性 JSON 由调用方给出。
+void WriteEnumProbeProject(const std::filesystem::path& root,
+                           const std::string& node_type,
+                           const std::string& property_json) {
+  std::error_code error;
+  std::filesystem::create_directories(
+      root / tg::kProjectGraphsDirectoryName, error);
+  ASSERT_FALSE(error) << "create enum probe graphs dir";
+  {
+    std::ofstream manifest(root / tg::kProjectManifestFileName);
+    manifest << R"({
+  "fileVersion": 6,
+  "name": "EnumProbe",
+  "graphs": [{ "file": "graphs/graph-000.json" }]
+})";
+  }
+  {
+    std::ofstream graph_file(root / "graphs" / "graph-000.json");
+    graph_file << R"({
+  "name": "EnumProbe",
+  "nodes": [{
+    "id": 0,
+    "type": ")"
+                 << node_type << R"(",
+    "name": "enum_node",
+    "properties": [)"
+                 << property_json << R"(],
+    "inputs": []
+  }],
+  "connections": []
+})";
+  }
 }
 
 TEST(Project, RoundtripWithPoseAndRelativePath) {
@@ -708,8 +839,8 @@ TEST(Project, NodeRemarkRoundtrip) {
       << "remark written to graph json";
   const std::string manifest_text =
       read_text(root / tg::kProjectManifestFileName);
-  EXPECT_NE(manifest_text.find("\"fileVersion\": 4"), std::string::npos)
-      << "manifest uses fileVersion 4";
+  EXPECT_NE(manifest_text.find("\"fileVersion\": 6"), std::string::npos)
+      << "manifest uses fileVersion 6";
 
   tg::Controller reader;
   RegisterTypes(reader);
@@ -722,8 +853,262 @@ TEST(Project, NodeRemarkRoundtrip) {
   std::filesystem::remove_all(root, error);
 }
 
+TEST(Project, EnumPropertySavesStableId) {
+  const std::filesystem::path root =
+      MakeTempRoot("taskgraph-project-test-enum-id");
+  std::error_code error;
+
+  tg::Controller writer;
+  RegisterTypes(writer);
+  auto graph = std::make_shared<tg::Graph>("Enums");
+  auto node = std::make_shared<EnumNode>();
+  graph->addNode(node);
+  node->mode()->value = 2;
+  writer.addGraph(graph);
+  ASSERT_TRUE(writer.saveProjectAs(root)) << "save enum project";
+
+  std::ifstream input(root / tg::ProjectIo::graphFileRelativePath(0),
+                      std::ios::binary);
+  std::ostringstream buffer;
+  buffer << input.rdbuf();
+  const std::string text = buffer.str();
+  EXPECT_NE(text.find("\"valueType\": \"enum\""), std::string::npos)
+      << "enum value type written";
+  EXPECT_NE(text.find("\"value\": \"c\""), std::string::npos)
+      << "enum stable id written";
+  EXPECT_EQ(text.find("\"value\": 2"), std::string::npos)
+      << "enum index is not written";
+
+  tg::Controller reader;
+  RegisterTypes(reader);
+  ASSERT_TRUE(reader.openProject(root)) << "open enum project";
+  ASSERT_EQ(reader.getGraphs().size(), std::size_t{1});
+  ASSERT_EQ(reader.getGraphs()[0]->getNodes().size(), std::size_t{1});
+  auto loaded =
+      std::dynamic_pointer_cast<EnumNode>(reader.getGraphs()[0]->getNodes()[0]);
+  ASSERT_NE(loaded, nullptr);
+  EXPECT_EQ(std::get<int>(loaded->mode()->value), 2)
+      << "stable id maps back to the same index";
+  EXPECT_EQ(loaded->mode()->hints.choiceId(2), "c");
+
+  std::filesystem::remove_all(root, error);
+}
+
+TEST(Project, EnumInputPropertySavesStableId) {
+  const std::filesystem::path root =
+      MakeTempRoot("taskgraph-project-test-enum-input");
+  std::error_code error;
+
+  tg::Controller writer;
+  RegisterTypes(writer);
+  auto graph = std::make_shared<tg::Graph>("EnumInputs");
+  graph->addNode(std::make_shared<EnumInputNode>());
+  writer.addGraph(graph);
+  ASSERT_TRUE(writer.saveProjectAs(root)) << "save enum input project";
+
+  std::ifstream input(root / tg::ProjectIo::graphFileRelativePath(0),
+                      std::ios::binary);
+  std::ostringstream buffer;
+  buffer << input.rdbuf();
+  const std::string text = buffer.str();
+  EXPECT_NE(text.find("\"valueType\": \"enum\""), std::string::npos)
+      << "enum input value type written";
+  EXPECT_NE(text.find("\"value\": \"b\""), std::string::npos)
+      << "enum input stable id written";
+
+  tg::Controller reader;
+  RegisterTypes(reader);
+  ASSERT_TRUE(reader.openProject(root)) << "open enum input project";
+  ASSERT_EQ(reader.getGraphs().size(), std::size_t{1});
+  ASSERT_EQ(reader.getGraphs()[0]->getNodes().size(), std::size_t{1});
+  const auto node = reader.getGraphs()[0]->getNodes()[0];
+  const auto property = node->inputProperty(0);
+  ASSERT_NE(property, nullptr);
+  EXPECT_EQ(std::get<int>(property->value), 1)
+      << "enum input id maps back to its index";
+
+  std::filesystem::remove_all(root, error);
+}
+
+TEST(Project, EnumPropertyMapsSavedIdAfterReorder) {
+  const std::filesystem::path root =
+      MakeTempRoot("taskgraph-project-test-enum-reorder");
+  std::error_code error;
+  WriteEnumProbeProject(
+      root, ReorderedEnumNode::kTypeId,
+      R"({ "name": "mode", "valueType": "enum", "value": "c" })");
+
+  tg::Controller reader;
+  RegisterTypes(reader);
+  ASSERT_TRUE(reader.openProject(root)) << "open reordered enum project";
+  ASSERT_EQ(reader.getGraphs().size(), std::size_t{1});
+  ASSERT_EQ(reader.getGraphs()[0]->getNodes().size(), std::size_t{1});
+  auto loaded = std::dynamic_pointer_cast<ReorderedEnumNode>(
+      reader.getGraphs()[0]->getNodes()[0]);
+  ASSERT_NE(loaded, nullptr);
+  EXPECT_EQ(std::get<int>(loaded->mode()->value), 0)
+      << "id 'c' lands on the new index after reordering";
+  EXPECT_EQ(loaded->mode()->hints.choiceId(0), "c");
+
+  std::filesystem::remove_all(root, error);
+}
+
+TEST(Project, EnumPropertyRejectsUnknownId) {
+  const std::filesystem::path root =
+      MakeTempRoot("taskgraph-project-test-enum-unknown");
+  std::error_code error;
+  WriteEnumProbeProject(
+      root, EnumNode::kTypeId,
+      R"({ "name": "mode", "valueType": "enum", "value": "missing" })");
+
+  tg::Controller reader;
+  RegisterTypes(reader);
+  EXPECT_FALSE(reader.openProject(root))
+      << "unknown enum choice id must fail the load";
+  EXPECT_TRUE(reader.getGraphs().empty()) << "failed load keeps no graphs";
+
+  std::filesystem::remove_all(root, error);
+}
+
+TEST(Project, EnumPropertyRejectsIntegerIndex) {
+  const std::filesystem::path root =
+      MakeTempRoot("taskgraph-project-test-enum-int");
+  std::error_code error;
+  WriteEnumProbeProject(
+      root, EnumNode::kTypeId,
+      R"({ "name": "mode", "valueType": "int", "value": 2 })");
+
+  tg::Controller reader;
+  RegisterTypes(reader);
+  EXPECT_FALSE(reader.openProject(root))
+      << "enum properties no longer accept raw integer indices";
+
+  std::filesystem::remove_all(root, error);
+}
+
+TEST(Project, InvalidEnumChoiceHintsThrow) {
+  SourceNode node;
+  tg::PropertyHints hints;
+  hints.editor = tg::PropertyEditor::Enum;
+  hints.choices = {"A", "B"};
+  hints.choice_ids = {"a"};
+  EXPECT_THROW(node.addProperty("bad", 0, hints), tg::NodeError)
+      << "mismatched choice ids are rejected";
+
+  hints.choice_ids = {"a", "a"};
+  EXPECT_THROW(node.addProperty("bad", 0, hints), tg::NodeError)
+      << "duplicate choice ids are rejected";
+
+  hints.choice_ids = {"a", ""};
+  EXPECT_THROW(node.addProperty("bad", 0, hints), tg::NodeError)
+      << "empty choice ids are rejected";
+
+  hints.choice_ids = {"a", "b"};
+  EXPECT_THROW(node.addProperty("bad", 2, hints), tg::NodeError)
+      << "out-of-range initial enum values are rejected";
+  EXPECT_THROW(node.addProperty("bad", std::string("A"), hints), tg::NodeError)
+      << "non-integer enum values are rejected";
+}
+
+TEST(Project, ControlEdgesRoundtrip) {
+  const std::filesystem::path root =
+      MakeTempRoot("taskgraph-project-test-control-edges");
+  std::error_code error;
+
+  tg::Controller writer;
+  RegisterTypes(writer);
+  auto graph = std::make_shared<tg::Graph>("WithControl");
+  auto source = std::make_shared<SourceNode>();
+  auto sink = std::make_shared<SinkNode>();
+  graph->addNode(source);
+  graph->addNode(sink);
+  EXPECT_TRUE(graph->connect(source->outputPort(0), sink->inputPort(0)))
+      << "data edge";
+  EXPECT_TRUE(graph->connectControl(source, sink)) << "control edge";
+  EXPECT_TRUE(graph->setControlStrength(source.get(), sink.get(), 0,
+                                        tg::ControlStrength::Weak));
+  writer.addGraph(graph);
+  EXPECT_TRUE(writer.saveProjectAs(root)) << "save control edge project";
+
+  {
+    std::ifstream input(root / tg::ProjectIo::graphFileRelativePath(0),
+                        std::ios::binary);
+    std::ostringstream buffer;
+    buffer << input.rdbuf();
+    const std::string text = buffer.str();
+    EXPECT_NE(text.find("\"controlEdges\""), std::string::npos)
+        << "graph json carries controlEdges";
+    EXPECT_NE(text.find("\"strength\""), std::string::npos)
+        << "graph json carries edge strength";
+  }
+
+  tg::Controller reader;
+  RegisterTypes(reader);
+  EXPECT_TRUE(reader.openProject(root)) << "open control edge project";
+  ASSERT_EQ(reader.getGraphs().size(), std::size_t{1});
+  EXPECT_EQ(reader.getGraphs()[0]->controlEdges().size(), std::size_t{1})
+      << "control edge roundtrip";
+  EXPECT_EQ(reader.getGraphs()[0]->controlEdges().front().strength,
+            tg::ControlStrength::Weak)
+      << "control edge strength roundtrip";
+
+  std::filesystem::remove_all(root, error);
+}
+
+TEST(Project, V4LoadAddsStartEntry) {
+  const std::filesystem::path root =
+      MakeTempRoot("taskgraph-project-test-v4-no-control");
+  std::error_code error;
+  std::filesystem::create_directories(root / tg::kProjectGraphsDirectoryName,
+                                      error);
+  {
+    std::ofstream manifest(root / tg::kProjectManifestFileName);
+    manifest << R"({
+  "fileVersion": 4,
+  "name": "LegacyV4",
+  "graphs": [{ "file": "graphs/graph-000.json" }]
+})";
+  }
+  {
+    std::ofstream graph_file(root / "graphs" / "graph-000.json");
+    graph_file << R"({
+  "name": "LegacyV4",
+  "nodes": [
+    { "id": 0, "type": "SourceNode", "name": "SourceNode", "properties": [], "inputs": [] },
+    { "id": 1, "type": "SinkNode", "name": "SinkNode", "properties": [], "inputs": [] }
+  ],
+  "connections": [
+    { "from": 0, "out": 0, "to": 1, "in": 0 }
+  ]
+})";
+  }
+
+  tg::Controller reader;
+  RegisterTypes(reader);
+  reader.registerNodeType<tg::StartNode>();
+  bool migrated = false;
+  std::string project_name;
+  EXPECT_TRUE(tg::ProjectIo::load(reader, root, project_name, {}, &migrated))
+      << "open v4 project";
+  EXPECT_TRUE(migrated) << "missing Start marks the project for save";
+  ASSERT_EQ(reader.getGraphs().size(), std::size_t{1});
+  const auto& graph = *reader.getGraphs().front();
+  EXPECT_EQ(graph.controlEdges().size(), std::size_t{2})
+      << "Start fans out to both control roots";
+  EXPECT_EQ(graph.getNodes().front()->outgoing().size(), std::size_t{1})
+      << "data edge still loads";
+  EXPECT_TRUE(std::any_of(
+      graph.getNodes().begin(), graph.getNodes().end(),
+      [](const std::shared_ptr<tg::Node>& node) {
+        return node != nullptr && node->isStartNode();
+      }))
+      << "migration adds a Start";
+
+  std::filesystem::remove_all(root, error);
+}
+
 TEST(Project, LoadsV2V3AndV4Manifests) {
-  for (const unsigned int version : {2u, 3u, 4u}) {
+  for (const unsigned int version : {2u, 3u, 4u, 5u}) {
     const std::filesystem::path root = MakeTempRoot(
         ("taskgraph-project-test-v" + std::to_string(version)).c_str());
     std::error_code error;
@@ -740,6 +1125,74 @@ TEST(Project, LoadsV2V3AndV4Manifests) {
     EXPECT_EQ(reader.projectName(), name);
     std::filesystem::remove_all(root, error);
   }
+}
+
+TEST(Project, LegacyControlTypeIdsMigrateOnLoad) {
+  const std::filesystem::path root =
+      MakeTempRoot("taskgraph-project-test-legacy-control");
+  std::error_code error;
+  std::filesystem::create_directories(root / tg::kProjectGraphsDirectoryName,
+                                      error);
+  {
+    std::ofstream manifest(root / tg::kProjectManifestFileName);
+    manifest << R"({
+  "fileVersion": 5,
+  "name": "LegacyControl",
+  "graphs": [{ "file": "graphs/graph-000.json" }]
+})";
+  }
+  {
+    std::ofstream graph_file(root / "graphs" / "graph-000.json");
+    graph_file << R"({
+  "name": "LegacyControl",
+  "nodes": [
+    { "id": 0, "type": "StartNode", "name": "start", "properties": [], "inputs": [] },
+    { "id": 1, "type": "ConditionNode", "name": "branch", "properties": [],
+      "inputs": [{ "index": 0, "presentation": "property", "valueType": "bool", "value": true }] },
+    { "id": 2, "type": "CountedConditionNode", "name": "loop",
+      "properties": [{ "name": "iterations", "valueType": "int", "value": 2 }],
+      "inputs": [] },
+    { "id": 3, "type": "SinkNode", "name": "sink", "properties": [], "inputs": [] }
+  ],
+  "controlEdges": [
+    { "from": 0, "to": 1, "branch": 0 },
+    { "from": 1, "to": 3, "branch": 0 },
+    { "from": 1, "to": 2, "branch": 1 },
+    { "from": 2, "to": 3, "branch": 0 }
+  ]
+})";
+  }
+
+  tg::Controller reader;
+  RegisterTypes(reader);
+  reader.registerNodeType<tg::StartNode>();
+  reader.registerNodeType<tg::BranchNode>();
+  reader.registerNodeType<tg::ForLoopNode>();
+  ASSERT_TRUE(reader.openProject(root)) << "open legacy control project";
+  ASSERT_EQ(reader.getGraphs().size(), std::size_t{1});
+  auto& graph = *reader.getGraphs().front();
+  EXPECT_EQ(graph.controlEdges().size(), std::size_t{4});
+
+  std::shared_ptr<tg::Node> branch;
+  std::shared_ptr<tg::Node> loop;
+  for (const auto& node : graph.getNodes()) {
+    if (node->getName() == "branch") {
+      branch = node;
+    } else if (node->getName() == "loop") {
+      loop = node;
+    }
+  }
+  ASSERT_NE(branch, nullptr);
+  ASSERT_NE(loop, nullptr);
+  EXPECT_EQ(branch->typeId(), std::string(tg::BranchNode::kTypeId));
+  EXPECT_TRUE(branch->isConditionNode());
+  EXPECT_EQ(loop->typeId(), std::string(tg::ForLoopNode::kTypeId));
+  EXPECT_TRUE(loop->isConditionNode());
+
+  const auto run_error = reader.tryRun(graph);
+  EXPECT_FALSE(run_error.has_value()) << "legacy control graph runs after load";
+
+  std::filesystem::remove_all(root, error);
 }
 
 }  // namespace

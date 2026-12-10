@@ -13,11 +13,7 @@
           "valueType": "int",
           "value": 0
         }
-      ],
-      "position": {
-        "x": 120.0,
-        "y": 80.0
-      }
+      ]
     },
     {
       "id": 1,
@@ -31,11 +27,7 @@
           "valueType": "int",
           "value": 1
         }
-      ],
-      "position": {
-        "x": 120.0,
-        "y": 280.0
-      }
+      ]
     },
     {
       "id": 2,
@@ -55,11 +47,7 @@
           "valueType": "int",
           "value": 0
         }
-      ],
-      "position": {
-        "x": 320.0,
-        "y": 80.0
-      }
+      ]
     },
     {
       "id": 3,
@@ -79,11 +67,7 @@
           "valueType": "int",
           "value": 0
         }
-      ],
-      "position": {
-        "x": 320.0,
-        "y": 280.0
-      }
+      ]
     },
     {
       "id": 4,
@@ -103,11 +87,7 @@
           "valueType": "int",
           "value": 0
         }
-      ],
-      "position": {
-        "x": 520.0,
-        "y": 80.0
-      }
+      ]
     },
     {
       "id": 5,
@@ -127,11 +107,7 @@
           "valueType": "int",
           "value": 0
         }
-      ],
-      "position": {
-        "x": 520.0,
-        "y": 280.0
-      }
+      ]
     },
     {
       "id": 6,
@@ -151,11 +127,14 @@
           "valueType": "int",
           "value": 0
         }
-      ],
-      "position": {
-        "x": 720.0,
-        "y": 80.0
-      }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "StartNode",
+      "name": "start",
+      "properties": [],
+      "inputs": []
     }
   ],
   "connections": [
@@ -219,5 +198,19 @@
       "to": 6,
       "in": 1
     }
+  ],
+  "controlEdges": [
+    { "from": 7, "to": 0, "branch": 0 },
+    { "from": 7, "to": 1, "branch": 0 },
+    { "from": 1, "to": 2, "branch": 0 },
+    { "from": 0, "to": 2, "branch": 0 },
+    { "from": 2, "to": 3, "branch": 0 },
+    { "from": 1, "to": 3, "branch": 0 },
+    { "from": 3, "to": 4, "branch": 0 },
+    { "from": 2, "to": 4, "branch": 0 },
+    { "from": 4, "to": 5, "branch": 0 },
+    { "from": 3, "to": 5, "branch": 0 },
+    { "from": 5, "to": 6, "branch": 0 },
+    { "from": 4, "to": 6, "branch": 0 }
   ]
 }

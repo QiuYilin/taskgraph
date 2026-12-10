@@ -40,6 +40,7 @@ class GraphModelTest : public QObject {
   void removeUnknownNodeRejected();
   void renameNodeKeepsNamesUnique();
   void connectAndDisconnect();
+  void connectControlAndDisconnect();
   void propertyPresentationRejectsConnection();
   void setPropertyWritesCoreValue();
   void nodePositionRoundtrip();
@@ -134,6 +135,25 @@ void GraphModelTest::connectAndDisconnect() {
   QVERIFY(first->outgoing().empty());
   QVERIFY(!fixture.model->disconnect(first, 0, second, 0));
   QCOMPARE(connections.count(), 2);
+}
+
+void GraphModelTest::connectControlAndDisconnect() {
+  Fixture fixture;
+  auto first = fixture.model->addNode(tgtest::kTestNodeTypeId);
+  auto second = fixture.model->addNode(tgtest::kTestNodeTypeId);
+  QSignalSpy connections(fixture.model.get(), &GraphModel::connectionsChanged);
+
+  QVERIFY(fixture.model->connectControl(first, second, 0));
+  QCOMPARE(connections.count(), 1);
+  QCOMPARE(static_cast<int>(fixture.graph->controlEdges().size()), 1);
+  QVERIFY(fixture.controller.isDirty());
+
+  QVERIFY(!fixture.model->connectControl(first, second, 0));
+  QCOMPARE(connections.count(), 1);
+
+  QVERIFY(fixture.model->disconnectControl(first, second, 0));
+  QCOMPARE(connections.count(), 2);
+  QVERIFY(fixture.graph->controlEdges().empty());
 }
 
 void GraphModelTest::propertyPresentationRejectsConnection() {

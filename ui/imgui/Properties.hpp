@@ -39,8 +39,96 @@ inline void Ui::ShowSecondarySideBar(
       if (selected_link != nullptr && !show_link) {
         _focus.ClearSelectedLink();
       }
-      // 选中连线时显示它代表的变量；否则有选中节点才画表。
-      if (show_link) {
+      // 控制边选中：边已随节点/删除失效时清掉选中，否则只显示只读信息。
+      const tg::ControlConnection* const selected_control =
+          _focus.selected_control_edge();
+      const bool show_control =
+          selected_control != nullptr && !graphs.empty() &&
+          selected_control->from != nullptr && selected_control->to != nullptr &&
+          FindControlEdge(*graphs[_focus.selected_graph_index()],
+                          selected_control);
+      if (selected_control != nullptr && !show_control) {
+        _focus.ClearSelectedControlEdge();
+      }
+      // 选中控制边时显示只读的两端与分支；否则按数据连线 / 节点显示。
+      if (show_control) {
+        constexpr int kControlEdgeColumnCount = 2;
+        constexpr float kControlEdgeValueColumnRatio =
+            1.0f - kPropertyTypeColumnRatio;
+        if (ImGui::BeginTable(
+                "control_edge", kControlEdgeColumnCount,
+                ImGuiTableFlags_SizingStretchProp |
+                    ImGuiTableFlags_BordersInnerH |
+                    ImGuiTableFlags_NoPadOuterX)) {
+          ImGui::TableSetupColumn(tg::ui::Tr("Type"),
+                                  ImGuiTableColumnFlags_WidthStretch,
+                                  kPropertyTypeColumnRatio);
+          ImGui::TableSetupColumn(tg::ui::Tr("Value"),
+                                  ImGuiTableColumnFlags_WidthStretch,
+                                  kControlEdgeValueColumnRatio);
+          ImGui::TableHeadersRow();
+          ImGui::TableNextRow();
+          ImGui::TableSetColumnIndex(0);
+          ImGui::AlignTextToFramePadding();
+          ImGui::PushStyleColor(ImGuiCol_Text,
+                                ToImVec4(property_tokens.editor_type_foreground));
+          ImGui::TextUnformatted(ControlPinCaption(
+              ControlPinSourceRole(*selected_control->from,
+                                   selected_control->branch),
+              *selected_control->from));
+          ImGui::PopStyleColor();
+          ImGui::TableSetColumnIndex(1);
+          ImGui::AlignTextToFramePadding();
+          ImGui::PushStyleColor(ImGuiCol_Text,
+                                ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+          ImGui::Text("%s -> %s", selected_control->from->getName().c_str(),
+                      selected_control->to->getName().c_str());
+          ImGui::PopStyleColor();
+          ImGui::TableNextRow();
+          ImGui::TableSetColumnIndex(0);
+          ImGui::AlignTextToFramePadding();
+          ImGui::TextUnformatted(tg::ui::Tr("Join Strength"));
+          ImGui::TableSetColumnIndex(1);
+          const bool locked =
+              selected_control->from->isStartNode() ||
+              selected_control->from->isConditionNode();
+          const tg::ControlStrength current = selected_control->strength;
+          if (locked) {
+            ImGui::TextDisabled("%s", tg::ui::Tr("Weak (locked)"));
+          } else {
+            const char* const current_label =
+                current == tg::ControlStrength::Weak ? tg::ui::Tr("Weak")
+                                                     : tg::ui::Tr("Strong");
+            ImGui::SetNextItemWidth(kFillColumnWidth);
+            const ThemedComboState strength_combo =
+                BeginThemedCombo("##join_strength", current_label);
+            if (strength_combo.open) {
+              const bool strong_selected =
+                  current == tg::ControlStrength::Strong;
+              if (ImGui::Selectable(tg::ui::Tr("Strong"), strong_selected)) {
+                SetControlStrengthFromUi(graphs[_focus.selected_graph_index()],
+                                         selected_control,
+                                         tg::ControlStrength::Strong);
+              }
+              if (strong_selected) {
+                ImGui::SetItemDefaultFocus();
+              }
+              const bool weak_selected =
+                  current == tg::ControlStrength::Weak;
+              if (ImGui::Selectable(tg::ui::Tr("Weak"), weak_selected)) {
+                SetControlStrengthFromUi(graphs[_focus.selected_graph_index()],
+                                         selected_control,
+                                         tg::ControlStrength::Weak);
+              }
+              if (weak_selected) {
+                ImGui::SetItemDefaultFocus();
+              }
+            }
+            EndThemedCombo(strength_combo);
+          }
+          ImGui::EndTable();
+        }
+      } else if (show_link) {
         const tg::Node::Port* const output =
             link_source->outputPort(selected_link->port_out);
         const std::shared_ptr<tg::NodeData> data =
@@ -308,6 +396,32 @@ inline void Ui::ShowSecondarySideBar(
                 finish_property_edit();
               }
             } else if (auto* text = std::get_if<std::string>(&property->value)) {
+              // 变量 Get/Set 的 variable 属性：下拉列出当前图的变量表。
+              const bool is_variable_name =
+                  property->name == tg::kVariableNameProperty &&
+                  (selected_node->isVariableReader() ||
+                   selected_node->isVariableWriter());
+              if (is_variable_name && !graphs.empty()) {
+                const auto& graph_variables =
+                    graphs[_focus.selected_graph_index()]->graphVariables();
+                ImGui::SetNextItemWidth(kFillColumnWidth);
+                const ThemedComboState variable_combo =
+                    BeginThemedCombo("##variable", text->c_str());
+                if (variable_combo.open) {
+                  for (const tg::GraphVariable& variable : graph_variables) {
+                    const bool selected = variable.name == *text;
+                    if (ImGui::Selectable(variable.name.c_str(), selected)) {
+                      const tg::PropertyValue before = property->value;
+                      *text = variable.name;
+                      record_property_edit(property_index, before);
+                    }
+                    if (selected) {
+                      ImGui::SetItemDefaultFocus();
+                    }
+                  }
+                }
+                EndThemedCombo(variable_combo);
+              } else {
               // 字符串：Text 不显示 Browse；File/Directory/Auto 可按提示浏览。
               const tg::PropertyHints& hints = property->hints;
               const bool allow_browse =
@@ -363,6 +477,7 @@ inline void Ui::ShowSecondarySideBar(
                     record_property_edit(property_index, before);
                   }
                 }
+              }
               }
             } else if (auto* flag = std::get_if<bool>(&property->value)) {
               const tg::PropertyValue before = property->value;

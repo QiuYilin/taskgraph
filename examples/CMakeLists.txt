@@ -1,4 +1,7 @@
 add_subdirectory(simple-core)
+if(TASKGRAPH_UI STREQUAL "imgui" OR TASKGRAPH_UI STREQUAL "qt")
+  add_subdirectory(simple-ui-common)
+endif()
 if(TASKGRAPH_UI STREQUAL "imgui")
   add_subdirectory(simple-ui)
 elseif(TASKGRAPH_UI STREQUAL "qt")

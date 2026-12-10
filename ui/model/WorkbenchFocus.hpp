@@ -83,24 +83,41 @@ class WorkbenchFocus {
 
   const tg::ConnectionInfo* selected_link() const { return _selected_link; }
 
+  const tg::ControlConnection* selected_control_edge() const {
+    return _selected_control_edge;
+  }
+
   // 记下选中节点，并挂一次 pending，供画布 SelectNode 桥接控件态。
   // 主侧栏点节点时清掉连线，属性表回到这个节点。
   void SelectNode(tg::Node* node) {
     _selected_node = node;
     _pending_editor_select = node;
     _selected_link = nullptr;
+    _selected_control_edge = nullptr;
   }
 
   void ClearNodeSelection() {
     _selected_node = nullptr;
     _pending_editor_select = nullptr;
     _selected_link = nullptr;
+    _selected_control_edge = nullptr;
   }
 
   // 画布只选中连线时记下它，不改主侧栏里的节点选中。
-  void SetSelectedLink(const tg::ConnectionInfo* link) { _selected_link = link; }
+  void SetSelectedLink(const tg::ConnectionInfo* link) {
+    _selected_link = link;
+    _selected_control_edge = nullptr;
+  }
 
   void ClearSelectedLink() { _selected_link = nullptr; }
+
+  // 画布选中控制边；与数据边选中互斥，节点选中保持不动。
+  void SetSelectedControlEdge(const tg::ControlConnection* edge) {
+    _selected_control_edge = edge;
+    _selected_link = nullptr;
+  }
+
+  void ClearSelectedControlEdge() { _selected_control_edge = nullptr; }
 
   // 画布读走 pending 后清掉，避免每帧重复 SelectNode。
   tg::Node* ConsumePendingEditorSelect() {
@@ -113,6 +130,7 @@ class WorkbenchFocus {
   void SetSelectedNodeFromCanvas(tg::Node* node) {
     _selected_node = node;
     _selected_link = nullptr;
+    _selected_control_edge = nullptr;
   }
 
   // 删节点时若选中落在该地址上则清掉。连线地址可能已随节点释放，这里一并丢掉。
@@ -124,6 +142,12 @@ class WorkbenchFocus {
       _pending_editor_select = nullptr;
     }
     _selected_link = nullptr;
+    // 控制边两端任一被删，边本身也会随节点消失，选中一并清掉。
+    if (_selected_control_edge != nullptr &&
+        (_selected_control_edge->from.get() == node ||
+         _selected_control_edge->to.get() == node)) {
+      _selected_control_edge = nullptr;
+    }
   }
 
   // 记下目标图并打开种类 Quick Pick。选中种类后还不创建节点。
@@ -341,6 +365,7 @@ class WorkbenchFocus {
   tg::Node* _selected_node = nullptr;
   tg::Node* _pending_editor_select = nullptr;
   const tg::ConnectionInfo* _selected_link = nullptr;
+  const tg::ControlConnection* _selected_control_edge = nullptr;
   std::vector<EditorTab> _open_editors;
   int _active_editor = -1;
   PickNodeKindRequest _pick_request;

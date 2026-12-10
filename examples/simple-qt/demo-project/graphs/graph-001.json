@@ -1,0 +1,305 @@
+{
+  "name": "Control Flow",
+  "variables": [
+    {
+      "name": "acc",
+      "type": "IntData",
+      "initial": "0"
+    }
+  ],
+  "nodes": [
+    {
+      "id": 0,
+      "type": "StartNode",
+      "name": "start",
+      "properties": [],
+      "inputs": [],
+      "position": {
+        "x": 0.0,
+        "y": 0.0
+      }
+    },
+    {
+      "id": 1,
+      "type": "BranchNode",
+      "name": "branch",
+      "properties": [],
+      "inputs": [
+        {
+          "index": 0,
+          "presentation": "property",
+          "valueType": "bool",
+          "value": true
+        }
+      ],
+      "position": {
+        "x": 360.0,
+        "y": 0.0
+      }
+    },
+    {
+      "id": 2,
+      "type": "Compare",
+      "name": "compare",
+      "properties": [
+        {
+          "valueType": "double",
+          "value": 3.0,
+          "name": "threshold"
+        },
+        {
+          "valueType": "enum",
+          "value": "lt",
+          "name": "operator"
+        }
+      ],
+      "inputs": [
+        {
+          "index": 0,
+          "presentation": "port"
+        }
+      ],
+      "position": {
+        "x": 720.0,
+        "y": 0.0
+      }
+    },
+    {
+      "id": 3,
+      "type": "WhileLoopNode",
+      "name": "while_loop",
+      "properties": [],
+      "inputs": [
+        {
+          "index": 0,
+          "presentation": "port"
+        }
+      ],
+      "position": {
+        "x": 1080.0,
+        "y": 0.0
+      }
+    },
+    {
+      "id": 4,
+      "type": "AddNode",
+      "name": "add_while",
+      "properties": [],
+      "inputs": [
+        {
+          "index": 0,
+          "presentation": "port"
+        },
+        {
+          "index": 1,
+          "presentation": "property",
+          "valueType": "int",
+          "value": 1
+        }
+      ],
+      "position": {
+        "x": 1440.0,
+        "y": 0.0
+      }
+    },
+    {
+      "id": 5,
+      "type": "VariableSetNode",
+      "name": "set_while",
+      "properties": [
+        {
+          "valueType": "string",
+          "value": "acc",
+          "name": "variable"
+        }
+      ],
+      "inputs": [
+        {
+          "index": 0,
+          "presentation": "port"
+        }
+      ],
+      "position": {
+        "x": 1800.0,
+        "y": 0.0
+      }
+    },
+    {
+      "id": 6,
+      "type": "ForLoopNode",
+      "name": "for_loop",
+      "properties": [
+        {
+          "valueType": "int",
+          "value": 2,
+          "name": "iterations"
+        }
+      ],
+      "inputs": [],
+      "position": {
+        "x": 1080.0,
+        "y": 320.0
+      }
+    },
+    {
+      "id": 7,
+      "type": "AddNode",
+      "name": "add_for",
+      "properties": [],
+      "inputs": [
+        {
+          "index": 0,
+          "presentation": "port"
+        },
+        {
+          "index": 1,
+          "presentation": "property",
+          "valueType": "int",
+          "value": 10
+        }
+      ],
+      "position": {
+        "x": 1440.0,
+        "y": 320.0
+      }
+    },
+    {
+      "id": 8,
+      "type": "VariableSetNode",
+      "name": "set_for",
+      "properties": [
+        {
+          "valueType": "string",
+          "value": "acc",
+          "name": "variable"
+        }
+      ],
+      "inputs": [
+        {
+          "index": 0,
+          "presentation": "port"
+        }
+      ],
+      "position": {
+        "x": 1800.0,
+        "y": 320.0
+      }
+    },
+    {
+      "id": 9,
+      "type": "VariableGetNode",
+      "name": "get_acc",
+      "properties": [
+        {
+          "valueType": "string",
+          "value": "acc",
+          "name": "variable"
+        }
+      ],
+      "inputs": [],
+      "position": {
+        "x": 360.0,
+        "y": 240.0
+      }
+    },
+    {
+      "id": 10,
+      "type": "VariableGetNode",
+      "name": "final_acc",
+      "properties": [
+        {
+          "valueType": "string",
+          "value": "acc",
+          "name": "variable"
+        }
+      ],
+      "inputs": [],
+      "position": {
+        "x": 1080.0,
+        "y": 640.0
+      }
+    },
+    {
+      "id": 11,
+      "type": "LabelNode",
+      "name": "show_acc",
+      "properties": [
+        {
+          "valueType": "string",
+          "value": "acc",
+          "name": "title"
+        }
+      ],
+      "inputs": [
+        {
+          "index": 0,
+          "presentation": "port",
+          "valueType": "int",
+          "value": 0
+        }
+      ],
+      "position": {
+        "x": 1800.0,
+        "y": 640.0
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": 9,
+      "out": 0,
+      "to": 2,
+      "in": 0
+    },
+    {
+      "from": 2,
+      "out": 0,
+      "to": 3,
+      "in": 0
+    },
+    {
+      "from": 9,
+      "out": 0,
+      "to": 4,
+      "in": 0
+    },
+    {
+      "from": 4,
+      "out": 0,
+      "to": 5,
+      "in": 0
+    },
+    {
+      "from": 9,
+      "out": 0,
+      "to": 7,
+      "in": 0
+    },
+    {
+      "from": 7,
+      "out": 0,
+      "to": 8,
+      "in": 0
+    },
+    {
+      "from": 10,
+      "out": 0,
+      "to": 11,
+      "in": 0
+    }
+  ],
+  "controlEdges": [
+    { "from": 0, "to": 1, "branch": 0 },
+    { "from": 1, "to": 2, "branch": 0 },
+    { "from": 1, "to": 11, "branch": 1 },
+    { "from": 2, "to": 3, "branch": 0 },
+    { "from": 3, "to": 4, "branch": 0 },
+    { "from": 4, "to": 5, "branch": 0 },
+    { "from": 5, "to": 2, "branch": 0 },
+    { "from": 3, "to": 6, "branch": 1 },
+    { "from": 6, "to": 7, "branch": 0 },
+    { "from": 7, "to": 8, "branch": 0 },
+    { "from": 8, "to": 6, "branch": 0 },
+    { "from": 6, "to": 11, "branch": 1 }
+  ]
+}

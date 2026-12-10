@@ -78,6 +78,8 @@ void ThemeTest::tokens() {
   QVERIFY(IsColor(dark->tokens.sidebar_border,
                   theme_detail::Rgb255(43, 43, 43)));
   QVERIFY(dark->tokens.button_background.a > 0.01f);
+  QVERIFY(IsColor(dark->tokens.control_edge,
+                  theme_detail::Rgb255(255, 255, 255)));
 
   QVERIFY(IsColor(light->tokens.editor_background,
                   theme_detail::Rgb255(255, 255, 255)));
@@ -99,6 +101,8 @@ void ThemeTest::tokens() {
                   theme_detail::Rgb255(0, 95, 184)));
   QVERIFY(IsColor(light->tokens.focus_border,
                   theme_detail::Rgb255(0, 95, 184)));
+  QVERIFY(IsColor(light->tokens.control_edge,
+                  theme_detail::Rgb255(59, 59, 59)));
   QVERIFY(IsColor(light->tokens.menu_border,
                   theme_detail::Rgb255(206, 206, 206)));
 

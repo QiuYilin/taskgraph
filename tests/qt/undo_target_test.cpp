@@ -57,6 +57,7 @@ class UndoTargetTest : public QObject {
   void setPropertyCommandWritesAndReverts();
   void renameCommandWritesAndReverts();
   void presentationCommandRestoresBrokenLink();
+  void controlCommandConnectsAndReverts();
   void deleteCommandReAddsNodesAndPose();
   void duplicateNameDoesNotEnterStack();
 };
@@ -119,6 +120,24 @@ void UndoTargetTest::presentationCommandRestoresBrokenLink() {
   QCOMPARE(downstream->inputPresentation(kInputIndex),
            tg::InputPresentation::Port);
   QCOMPARE(EdgeCount(*fixture.graph), 1);
+}
+
+void UndoTargetTest::controlCommandConnectsAndReverts() {
+  Fixture fixture;
+  auto left = fixture.model->addNode(tgtest::kTestNodeTypeId);
+  auto right = fixture.model->addNode(tgtest::kTestNodeTypeId);
+  QVERIFY(fixture.model->renameNode(left, "Alpha"));
+  QVERIFY(fixture.model->renameNode(right, "Beta"));
+
+  ui::UndoStack stack;
+  QVERIFY(stack.Push(std::make_unique<ui::ConnectControlCommand>(
+                         ui::ControlLinkSnapshot{"Alpha", "Beta", 0}),
+                     *fixture.target, false));
+  QCOMPARE(static_cast<int>(fixture.graph->controlEdges().size()), 1);
+  QVERIFY(stack.Undo(*fixture.target));
+  QVERIFY(fixture.graph->controlEdges().empty());
+  QVERIFY(stack.Redo(*fixture.target));
+  QCOMPARE(static_cast<int>(fixture.graph->controlEdges().size()), 1);
 }
 
 void UndoTargetTest::deleteCommandReAddsNodesAndPose() {

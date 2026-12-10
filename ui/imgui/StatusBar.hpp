@@ -1,5 +1,8 @@
 #pragma once
 
+#include <optional>
+#include <string>
+
 #include "I18n.hpp"
 
 // 状态栏。通栏贴底，不进停靠。
@@ -75,15 +78,26 @@ inline void Ui::ShowStatusBar(
         ImGui::EndPopup();
       }
     }
-    // 当前图正在跑时显示 Running；否则显示这张图上次成功的耗时。
+    // 当前图正在跑时显示 Running；否则优先显示上次失败原因，再显示成功耗时。
     if (!graphs.empty() &&
         graphs[_focus.selected_graph_index()]->isRunning()) {
       ImGui::SameLine(0.0f, kBetweenControlsEpx * ui_scale);
       ImGui::AlignTextToFramePadding();
       ImGui::TextDisabled("%s", tg::ui::Tr("Running"));
     } else if (!graphs.empty()) {
-      if (const std::optional<double> last_run =
-              graphs[_focus.selected_graph_index()]->lastRunMilliseconds()) {
+      const std::optional<std::string> last_error =
+          graphs[_focus.selected_graph_index()]->lastRunError();
+      if (last_error.has_value()) {
+        ImGui::SameLine(0.0f, kBetweenControlsEpx * ui_scale);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("%s", tg::ui::Tr("Run failed"));
+        // 悬停显示完整校验/运行错误。
+        if (ImGui::IsItemHovered()) {
+          ImGui::SetTooltip("%s", last_error->c_str());
+        }
+      } else if (const std::optional<double> last_run =
+                     graphs[_focus.selected_graph_index()]
+                         ->lastRunMilliseconds()) {
         ImGui::SameLine(0.0f, kBetweenControlsEpx * ui_scale);
         ImGui::AlignTextToFramePadding();
         ImGui::TextDisabled("%s: %.2f ms", tg::ui::Tr("Last run"), *last_run);

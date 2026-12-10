@@ -6,6 +6,7 @@
 #include "PortPin.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <variant>
 
@@ -23,6 +24,17 @@ constexpr float kTypeChipGapEpx = 2.0f;
 struct TypeSelectorPopupState {
   const tg::Node::Port* port = nullptr;
   int property_index = -1;
+};
+
+// 端口标签画完后的行布局；输出行延后到节点右边缘确定后再画色形。
+struct PortRowLayout {
+  ImVec2 row_min{};
+  float pin_x = 0.0f;              // 未对齐时的自然引脚 x
+  float pin_y = 0.0f;
+  float row_bottom = 0.0f;
+  float labels_right = 0.0f;
+  float natural_right_edge = 0.0f;  // pin_x + 引脚槽宽
+  bool changed = false;             // 类型选择器是否改了属性值
 };
 
 // 画端口类型选择器；返回是否改了属性值。
@@ -142,19 +154,20 @@ static bool DrawPortTypeSelector(const tg::Node::Port& port,
   return changed;
 }
 
-// 把类型 chip 锚到被悬停文字上方；item_min/max 传屏幕坐标。
-static void ShowAnchoredTypeChip(const char* text, const ImVec2& item_min,
-                                 const ImVec2& item_max, float ui_scale) {
+// 把 tooltip 锚到被悬停项的屏幕矩形上方；item_min/max 传屏幕坐标。
+static void ShowAnchoredTextTooltip(const char* text, const ImVec2& item_min,
+                                    const ImVec2& item_max, float ui_scale,
+                                    const ImVec4& text_color) {
   const ImGuiStyle& style = ImGui::GetStyle();
   const float gap = kTypeChipGapEpx * ui_scale;
   const float chip_height = ImGui::GetTextLineHeight() +
                             style.WindowPadding.y * 2.0f +
                             style.WindowBorderSize * 2.0f;
   const float viewport_top = ImGui::GetMainViewport()->WorkPos.y;
-  // 顶部放不下时翻到文字下方，避免浮层跑出主视口。
+  // 用零枢轴直接给左上角，首帧就落在目标位置，不会先闪到默认坐标。
   if (item_min.y - gap - chip_height >= viewport_top) {
-    ImGui::SetNextWindowPos(ImVec2(item_min.x, item_min.y - gap),
-                            ImGuiCond_Always, ImVec2(0.0f, 1.0f));
+    ImGui::SetNextWindowPos(ImVec2(item_min.x, item_min.y - gap - chip_height),
+                            ImGuiCond_Always, ImVec2(0.0f, 0.0f));
   } else {
     ImGui::SetNextWindowPos(ImVec2(item_min.x, item_max.y + gap),
                             ImGuiCond_Always, ImVec2(0.0f, 0.0f));
@@ -163,12 +176,18 @@ static void ShowAnchoredTypeChip(const char* text, const ImVec2& item_min,
   if (!ImGui::BeginTooltip()) {
     return;
   }
-  ImGui::PushStyleColor(
-      ImGuiCol_Text,
-      ToImVec4(theme_detail::CurrentTokens().editor_type_foreground));
+  ImGui::PushStyleColor(ImGuiCol_Text, text_color);
   ImGui::TextUnformatted(text);
   ImGui::PopStyleColor();
   ImGui::EndTooltip();
+}
+
+// 把类型 chip 锚到被悬停文字上方；item_min/max 传屏幕坐标。
+static void ShowAnchoredTypeChip(const char* text, const ImVec2& item_min,
+                                 const ImVec2& item_max, float ui_scale) {
+  ShowAnchoredTextTooltip(
+      text, item_min, item_max, ui_scale,
+      ToImVec4(theme_detail::CurrentTokens().editor_type_foreground));
 }
 
 // 端口类型 chip 的悬停信息；等整行布局完成后再画，避免 tooltip 抢走 last item。
@@ -223,10 +242,10 @@ static bool DrawPortPinLabels(const tg::Node::Port& port, bool show_type_names,
   return changed;
 }
 
-// 画一行端口：色形中心和功能名（最后一行）对齐，类型名叠在上方。
-static bool DrawPortRow(const tg::Node::Port& port, bool input,
-                        bool show_type_names, float ui_scale,
-                        TypeSelectorPopupState& popup) {
+// 只画端口标签并量出行位置；不画色形，调用方决定引脚 x。
+static PortRowLayout LayoutPortRow(const tg::Node::Port& port, bool input,
+                                   bool show_type_names, float ui_scale,
+                                   TypeSelectorPopupState& popup) {
   const int selector_index =
       show_type_names && port.node != nullptr
           ? port.node->portTypeProperty(
@@ -236,10 +255,10 @@ static bool DrawPortRow(const tg::Node::Port& port, bool input,
   const bool has_labels =
       !port.caption.empty() || selector_index >= 0 ||
       (show_type_names && !port.data_type.name.empty());
-  const ImVec2 row_min = ImGui::GetCursorScreenPos();
-  ImVec2 labels_max = row_min;
-  float caption_top = row_min.y;
-  bool changed = false;
+  PortRowLayout layout;
+  layout.row_min = ImGui::GetCursorScreenPos();
+  ImVec2 labels_max = layout.row_min;
+  float caption_top = layout.row_min.y;
   PortTypeChipRequest chip;
   const float line_height = ImGui::GetTextLineHeight();
   const float slot_width = kPortPinSlotWidthEpx * ui_scale;
@@ -249,30 +268,48 @@ static bool DrawPortRow(const tg::Node::Port& port, bool input,
     // 输入引脚在左，给色形留出槽位再画文字。
     if (input) {
       ImGui::SetCursorScreenPos(
-          ImVec2(row_min.x + slot_width + gap, row_min.y));
+          ImVec2(layout.row_min.x + slot_width + gap, layout.row_min.y));
     }
-    changed = DrawPortPinLabels(port, show_type_names, caption_top, popup,
-                                chip);
+    layout.changed = DrawPortPinLabels(port, show_type_names, caption_top,
+                                       popup, chip);
     labels_max = ImGui::GetItemRectMax();
-    if (!input) {
-      ImGui::SameLine(0.0f, gap);
-    }
   }
-  const float pin_y =
-      (std::max)(row_min.y,
-                 caption_top + (line_height - slot_height) * 0.5f);
-  ImGui::SetCursorScreenPos(
-      ImVec2(input ? row_min.x : ImGui::GetCursorScreenPos().x, pin_y));
-  DrawPortPinGlyph(port.data_type, ui_scale);
-  const float row_bottom =
-      (std::max)(labels_max.y, pin_y + slot_height);
-  ImGui::SetCursorScreenPos(ImVec2(row_min.x, row_bottom));
-  // 行布局完成后再画 chip，避免 tooltip 抢走 SameLine/GetItemRectMax 的最后一项。
+  layout.pin_y =
+      static_cast<float>(std::floor(
+          (std::max)(layout.row_min.y,
+                     caption_top + (line_height - slot_height) * 0.5f)));
+  // 输出引脚 x 取标签右边缘加间距；没有标签时留在行首。
+  layout.pin_x = input || !has_labels ? layout.row_min.x
+                                      : labels_max.x + gap;
+  layout.labels_right = labels_max.x;
+  layout.natural_right_edge = layout.pin_x + slot_width;
+  layout.row_bottom = (std::max)(labels_max.y, layout.pin_y + slot_height);
+  ImGui::SetCursorScreenPos(ImVec2(layout.row_min.x, layout.row_bottom));
+  // 行布局完成后再画 chip，避免 tooltip 抢走 GetItemRectMax 的最后一项。
   if (chip.text != nullptr) {
     // 节点编辑器把画布坐标当作布局坐标，tooltip 要的是屏幕坐标。
     ShowAnchoredTypeChip(chip.text,
                          ax::NodeEditor::CanvasToScreen(chip.min),
                          ax::NodeEditor::CanvasToScreen(chip.max), ui_scale);
   }
-  return changed;
+  return layout;
+}
+
+// 画一行端口：色形中心和功能名（最后一行）对齐，类型名叠在上方。
+// row_right_edge 非空时累加这一行最右侧的屏幕 x，供 exec 引脚对齐同一右边缘。
+static bool DrawPortRow(const tg::Node::Port& port, bool input,
+                        bool show_type_names, float ui_scale,
+                        TypeSelectorPopupState& popup,
+                        float* row_right_edge = nullptr) {
+  const PortRowLayout layout =
+      LayoutPortRow(port, input, show_type_names, ui_scale, popup);
+  if (row_right_edge != nullptr) {
+    *row_right_edge =
+        (std::max)(*row_right_edge,
+                   (std::max)(layout.labels_right, layout.natural_right_edge));
+  }
+  ImGui::SetCursorScreenPos(ImVec2(layout.pin_x, layout.pin_y));
+  DrawPortPinGlyph(port.data_type, ui_scale);
+  ImGui::SetCursorScreenPos(ImVec2(layout.row_min.x, layout.row_bottom));
+  return layout.changed;
 }

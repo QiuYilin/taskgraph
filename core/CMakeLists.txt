@@ -2,6 +2,7 @@ set(component Core)
 set(HPP_HEADER_FILES
     include/taskgraph/NodeData.hpp
     include/taskgraph/ConnectionInfo.hpp
+    include/taskgraph/ControlFlow.hpp
     include/taskgraph/Error.hpp
     include/taskgraph/Controller.hpp
     include/taskgraph/Graph.hpp
@@ -10,6 +11,8 @@ set(HPP_HEADER_FILES
     include/taskgraph/ProjectFormat.hpp
     include/taskgraph/ProjectIo.hpp
     include/taskgraph/Log.hpp
+    include/taskgraph/VariableNodes.hpp
+    include/taskgraph/VariableTypeInfo.hpp
     include/taskgraph/taskgraph.hpp
     )
 set(CPP_SOURCE_FILES

@@ -3,6 +3,8 @@
 #include <QtNodes/AbstractGraphModel>
 #include <QtNodes/NodeData>
 
+#include "taskgraph/ConnectionInfo.hpp"
+
 #include <QJsonObject>
 #include <QSize>
 
@@ -38,6 +40,18 @@ class TaskGraphModel : public QtNodes::AbstractGraphModel {
 
   /** \brief 让所有节点按当前几何重算一次尺寸；切换标签行数后调用。 */
   void RefreshNodeGeometry();
+
+  /** \brief 这个端口是否是 exec 引脚（追加在数据端口之后）。 */
+  bool IsControlPort(QtNodes::NodeId node_id, QtNodes::PortType port_type,
+                     QtNodes::PortIndex index) const;
+
+  /** \brief 这条 ConnectionId 是否代表一条控制边。 */
+  bool IsControlConnection(QtNodes::ConnectionId const& connection_id) const;
+  tg::ControlStrength ControlStrengthForConnection(
+      QtNodes::ConnectionId const& connection_id) const;
+  tg::ControlJoinState ControlJoinStateForNode(QtNodes::NodeId node_id) const;
+  bool SetControlStrength(QtNodes::ConnectionId const& connection_id,
+                          tg::ControlStrength strength);
 
   QtNodes::NodeId newNodeId() override;
   std::unordered_set<QtNodes::NodeId> allNodeIds() const override;
@@ -78,6 +92,12 @@ class TaskGraphModel : public QtNodes::AbstractGraphModel {
                                unsigned int visible) const;
   unsigned int VisibleInputIndex(const std::shared_ptr<tg::Node>& node,
                                  unsigned int fixed) const;
+  bool IsControlInPort(const std::shared_ptr<tg::Node>& node,
+                       QtNodes::PortIndex index) const;
+  bool IsControlOutPort(const std::shared_ptr<tg::Node>& node,
+                        QtNodes::PortIndex index) const;
+  int BranchForControlOut(const std::shared_ptr<tg::Node>& node,
+                          QtNodes::PortIndex index) const;
   void DisconnectGraphModel();
   void ConnectGraphModel();
 

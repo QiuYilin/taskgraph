@@ -56,6 +56,59 @@ TEST(ThemeSwitch, KeepsDpiScaledMetrics) {
   }
 }
 
+TEST(ThemeSwitch, FlowNodeBackgroundIsTranslucent) {
+  ImGuiContext* const previous = ImGui::GetCurrentContext();
+  IMGUI_CHECKVERSION();
+  ImGui::CreateContext();
+  {
+    tg::Controller controller;
+    Ui ui(controller);
+
+    ImVec4 dark_node_bg;
+    bool seen_dark = false;
+    for (const char* theme_id : {"dark-modern", "light-modern"}) {
+      ui.SetTheme(theme_id);
+      ax::NodeEditor::Style editor_style;
+      ApplyFlowCanvasTheme(editor_style, true);
+
+      const theme_detail::ThemeTokens& tokens = theme_detail::CurrentTokens();
+      const ImVec4 node_bg =
+          editor_style.Colors[ax::NodeEditor::StyleColor_NodeBg];
+      // 节点底取侧栏 RGB，只换 alpha，让节点下方的连线透出。
+      EXPECT_FLOAT_EQ(node_bg.x, tokens.sidebar_background.r);
+      EXPECT_FLOAT_EQ(node_bg.y, tokens.sidebar_background.g);
+      EXPECT_FLOAT_EQ(node_bg.z, tokens.sidebar_background.b);
+      EXPECT_FLOAT_EQ(node_bg.w, kFlowNodeBackgroundAlpha);
+      EXPECT_LT(node_bg.w, 1.0f);
+      // 侧栏本身保持不透明。
+      EXPECT_FLOAT_EQ(tokens.sidebar_background.a, 1.0f);
+      // 组底保持实心侧栏色，连线不会浮在组外。
+      EXPECT_FLOAT_EQ(
+          editor_style.Colors[ax::NodeEditor::StyleColor_GroupBg].w, 1.0f);
+      // 选中节点时，相连线加粗高亮。
+      EXPECT_FLOAT_EQ(editor_style.HighlightConnectedLinks, 1.0f);
+
+      if (!seen_dark) {
+        dark_node_bg = node_bg;
+        seen_dark = true;
+      } else {
+        // 切主题后 RGB 跟着主题变，alpha 不变。
+        constexpr float kThemeRgbEpsilon = 0.01f;
+        const float rgb_difference =
+            std::abs(node_bg.x - dark_node_bg.x) +
+            std::abs(node_bg.y - dark_node_bg.y) +
+            std::abs(node_bg.z - dark_node_bg.z);
+        EXPECT_GT(rgb_difference, kThemeRgbEpsilon);
+        EXPECT_FLOAT_EQ(node_bg.w, dark_node_bg.w);
+      }
+    }
+  }
+  ImGui::DestroyContext();
+  if (previous != nullptr) {
+    ImGui::SetCurrentContext(previous);
+  }
+}
+
 TEST(ThemeSwitch, UnfocusedCanvasKeepsSelectionRingVisible) {
   ImGuiContext* const previous = ImGui::GetCurrentContext();
   IMGUI_CHECKVERSION();

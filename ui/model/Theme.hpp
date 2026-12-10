@@ -30,6 +30,9 @@ inline constexpr float kStandardControlHeightEpx = 32.0f;
 inline constexpr float kFramePaddingSideCount = 2.0f;
 // 按钮描边是 10% 前景色；主题 JSON 缺这一项时用它兜底。
 inline constexpr float kButtonBorderAlpha = 0.1f;
+// 弱控制边用同色半透明并略细，和 Strong 的实线区分。
+inline constexpr float kControlEdgeWeakAlpha = 0.55f;
+inline constexpr float kWeakControlEdgeWidthRatio = 0.625f;
 // 状态栏高度。
 inline constexpr float kStatusBarHeightEpx = 22.0f;
 // 命令中心和窗口控件叠加都没开时，标题栏高度是 30。
@@ -104,6 +107,12 @@ static Color WithAlpha(const Color& color, float alpha) {
 
 enum class ThemeKind { Dark, Light, HighContrast };
 
+// 暗色画布用白色模拟 UE 蓝图 exec 线；亮色画布用深灰保持对比。
+static Color ControlEdgeColorFor(ThemeKind kind) {
+  return kind == ThemeKind::Light ? Rgb255(59, 59, 59)
+                                  : Rgb255(255, 255, 255);
+}
+
 struct ThemeTokens {
   Color editor_background;
   Color editor_foreground;
@@ -148,6 +157,10 @@ struct ThemeTokens {
   Color tree_indent_guide;
 
   Color focus_border;
+  // 画布控制边与 exec 引脚；独立的中性 exec 线色（暗色白、亮色深灰），
+  // 不映射外部 JSON 键。弱边是同色降透明度。
+  Color control_edge;
+  Color control_edge_weak;
   Color error_foreground;
   Color warning_foreground;
   Color description_foreground;
@@ -365,6 +378,8 @@ static ThemeTokens FallbackTokens(ThemeKind kind) {
   t.tree_indent_guide = light ? Rgb255(211, 211, 211) : Rgb255(88, 88, 88);
 
   t.focus_border = light ? Rgb255(0, 95, 184) : Rgb255(0, 120, 212);
+  t.control_edge = ControlEdgeColorFor(kind);
+  t.control_edge_weak = WithAlpha(t.control_edge, kControlEdgeWeakAlpha);
   t.error_foreground = light ? Rgb255(248, 81, 73) : Rgb255(244, 135, 113);
   t.warning_foreground = light ? Rgb255(191, 136, 3) : Rgb255(204, 167, 0);
   t.description_foreground = light ? Rgb255(59, 59, 59) : Rgb255(157, 157, 157);
@@ -520,6 +535,9 @@ static ThemeTokens ResolveTokens(const nlohmann::json& colors,
   // 主题没有给 grid / docking preview / close hover 时，从已有 token 派生。
   t.grid = WithAlpha(t.editor_foreground, 0.06f);
   t.docking_preview = WithAlpha(t.focus_border, 0.4f);
+  // 控制边固定用中性色，外部主题覆盖 focusBorder 时也不跟着变蓝。
+  t.control_edge = ControlEdgeColorFor(kind);
+  t.control_edge_weak = WithAlpha(t.control_edge, kControlEdgeWeakAlpha);
   t.resize_grip = t.scrollbar_grab;
   if (!colors.is_object() || !colors.contains("tab.closeHoverBackground")) {
     t.tab_close_hover_background = WithAlpha(t.tab_active_foreground, 0.12f);

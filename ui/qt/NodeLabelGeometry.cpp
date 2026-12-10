@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "ControlPorts.hpp"
 #include "TaskGraphModel.hpp"
 
 namespace {
@@ -69,7 +70,12 @@ QString NodeLabelGeometry::PortTypeName(QtNodes::NodeId node_id,
   if (!data.isValid()) {
     return {};
   }
-  return data.value<QtNodes::NodeDataType>().name;
+  const QtNodes::NodeDataType type = data.value<QtNodes::NodeDataType>();
+  // Begin / End：控制端口只显示功能名，不画类型名行。
+  if (type.id == QString::fromLatin1(kControlPortDataTypeId)) {
+    return {};
+  }
+  return type.name;
 }
 
 QString NodeLabelGeometry::PortCaptionText(QtNodes::NodeId node_id,

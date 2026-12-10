@@ -38,6 +38,13 @@ class GraphModel : public QObject {
                const std::shared_ptr<tg::Node>& to, unsigned int port_in);
   bool disconnect(const std::shared_ptr<tg::Node>& from, unsigned int port_out,
                   const std::shared_ptr<tg::Node>& to, unsigned int port_in);
+  bool connectControl(const std::shared_ptr<tg::Node>& from,
+                      const std::shared_ptr<tg::Node>& to, int branch);
+  bool disconnectControl(const std::shared_ptr<tg::Node>& from,
+                         const std::shared_ptr<tg::Node>& to, int branch);
+  bool setControlStrength(const std::shared_ptr<tg::Node>& from,
+                          const std::shared_ptr<tg::Node>& to, int branch,
+                          tg::ControlStrength strength);
   bool setInputPresentation(const std::shared_ptr<tg::Node>& node,
                             unsigned int index,
                             tg::InputPresentation presentation);
