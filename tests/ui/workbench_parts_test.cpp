@@ -92,6 +92,15 @@ TEST(WorkbenchParts, ViewWindowIdentity) {
       << "view window exposes a stable View menu command";
 }
 
+TEST(WorkbenchParts, ViewWindowDefaultsToViewMenu) {
+  ViewWindow view;
+  view.id = "point-cloud";
+  EXPECT_EQ(view.menu, ViewWindowMenu::View)
+      << "view windows stay in the View menu by default";
+  EXPECT_EQ(view.command_id(), "view.point-cloud")
+      << "menu placement does not change the command id";
+}
+
 TEST(WorkbenchChrome, ActivityIconFitsInCell) {
   EXPECT_FLOAT_EQ(kActivityIconEpx, kActivityIconReferenceEpx)
       << "line icon box stays the 24px glyph";

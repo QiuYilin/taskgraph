@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "taskgraph/ControlFlow.hpp"
 #include "taskgraph/Controller.hpp"
 #include "taskgraph/Graph.hpp"
 #include "taskgraph/Node.hpp"
@@ -354,10 +355,24 @@ struct ClipboardEdge {
   unsigned int port_in = 0;
 };
 
+// 控制边分支：普通边与 then 都用 0，else 用 1（与 core 约定一致）。
+inline constexpr int kControlPlainBranch = 0;
+inline constexpr int kControlThenBranch = 0;
+inline constexpr int kControlElseBranch = 1;
+
+// 两端都在这份节点里的控制边，下标指向 ClipboardNode。
+struct ClipboardControlEdge {
+  std::size_t from = 0;
+  std::size_t to = 0;
+  int branch = kControlPlainBranch;
+  tg::ControlStrength strength = tg::ControlStrength::Strong;
+};
+
 // 进程内剪贴板。不持有节点指针，源节点删除后仍可粘贴。
 struct NodeClipboard {
   std::vector<ClipboardNode> nodes;
   std::vector<ClipboardEdge> edges;
+  std::vector<ClipboardControlEdge> control_edges;
 
   bool empty() const { return nodes.empty(); }
 };
@@ -371,6 +386,52 @@ struct GraphClipboard {
 
   bool empty() const { return !valid; }
 };
+
+// 新图与旧剪贴板迁移用的默认 Start 节点。
+inline constexpr const char* kDefaultStartNodeName = "Start";
+inline constexpr float kNewGraphStartX = 80.0f;
+inline constexpr float kNewGraphStartY = 80.0f;
+
+// 剪贴板没有 Start 时补一个，并连到所有没有入控制边的节点。
+inline void EnsureGraphStartNode(GraphClipboard& graph) {
+  for (const ClipboardNode& node : graph.content.nodes) {
+    if (node.type_id == tg::StartNode::kTypeId) {
+      return;
+    }
+  }
+  std::vector<bool> has_incoming(graph.content.nodes.size(), false);
+  for (const ClipboardControlEdge& edge : graph.content.control_edges) {
+    if (edge.to < has_incoming.size()) {
+      has_incoming[edge.to] = true;
+    }
+  }
+  std::string name = kDefaultStartNodeName;
+  for (int suffix = 2;; ++suffix) {
+    bool taken = false;
+    for (const ClipboardNode& node : graph.content.nodes) {
+      if (node.name == name) {
+        taken = true;
+        break;
+      }
+    }
+    if (!taken) {
+      break;
+    }
+    name = std::string(kDefaultStartNodeName) + std::to_string(suffix);
+  }
+  const std::size_t start_index = graph.content.nodes.size();
+  graph.content.nodes.push_back(ClipboardNode{
+      tg::StartNode::kTypeId, name, "", kNewGraphStartX, kNewGraphStartY, {},
+      {}});
+  has_incoming.push_back(false);
+  for (std::size_t index = 0; index < start_index; ++index) {
+    if (!has_incoming[index]) {
+      graph.content.control_edges.push_back(
+          ClipboardControlEdge{start_index, index, kControlPlainBranch,
+                               tg::ControlStrength::Weak});
+    }
+  }
+}
 
 // 图粘贴名：<源名>_copy；撞名再加序号 <源名>_copy2、<源名>_copy3…
 inline std::string CopiedGraphName(
@@ -478,7 +539,7 @@ inline NodeClipboard PrepareClipboardForPaste(const NodeClipboard& clipboard,
 
 // 把样本收成快照。没有节点时返回空剪贴板，调用方不得覆盖已有内容。
 inline NodeClipboard CaptureNodeClipboard(
-    const std::vector<ClipboardSample>& samples) {
+    const std::vector<ClipboardSample>& samples, const tg::Graph& graph) {
   NodeClipboard clipboard;
   std::unordered_map<const tg::Node*, std::size_t> index_by_node;
   for (const ClipboardSample& sample : samples) {
@@ -530,6 +591,16 @@ inline NodeClipboard CaptureNodeClipboard(
       clipboard.edges.push_back(ClipboardEdge{entry.second, edge.port_out,
                                               to_it->second, edge.port_in});
     }
+  }
+  // 两端都在选区里的控制边一起收；复制/粘贴按 identifier 重连。
+  for (const tg::ControlConnection& edge : graph.controlEdges()) {
+    const auto from_it = index_by_node.find(edge.from.get());
+    const auto to_it = index_by_node.find(edge.to.get());
+    if (from_it == index_by_node.end() || to_it == index_by_node.end()) {
+      continue;
+    }
+    clipboard.control_edges.push_back(ClipboardControlEdge{
+        from_it->second, to_it->second, edge.branch, edge.strength});
   }
   return clipboard;
 }
@@ -598,6 +669,23 @@ inline std::vector<std::shared_ptr<tg::Node>> PasteNodeClipboard(
     graph.connect(from->outputPort(edge.port_out),
                   to->inputPort(edge.port_in));
   }
+  // 数据边连完再连控制边；条件源用 ExecOut 指定分支，普通源用普通重载。
+  for (const ClipboardControlEdge& edge : prepared.control_edges) {
+    if (edge.from >= pasted.size() || edge.to >= pasted.size()) {
+      continue;
+    }
+    const std::shared_ptr<tg::Node>& from = pasted[edge.from];
+    const std::shared_ptr<tg::Node>& to = pasted[edge.to];
+    if (from == nullptr || to == nullptr) {
+      continue;
+    }
+    if (from->isConditionNode()) {
+      graph.connectControl(tg::Node::ExecOut{from.get(), edge.branch}, to);
+    } else {
+      graph.connectControl(from, to);
+    }
+    graph.setControlStrength(from.get(), to.get(), edge.branch, edge.strength);
+  }
   if (!created.empty()) {
     controller.markDirty();
   }
@@ -616,7 +704,7 @@ inline NodeClipboardResult ApplyNodeClipboard(
         PasteNodeClipboard(controller, graph, clipboard, anchor, poses);
     return result;
   }
-  const NodeClipboard captured = CaptureNodeClipboard(samples);
+  const NodeClipboard captured = CaptureNodeClipboard(samples, graph);
   if (captured.empty()) {
     return result;
   }

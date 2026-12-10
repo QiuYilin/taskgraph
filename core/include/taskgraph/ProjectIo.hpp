@@ -31,7 +31,8 @@ class TASKGRAPH_EXPORT ProjectIo {
    *  \param[in] root 工程目录。
    *  \param[out] out_project_name 读出的工程显示名。
    *  \param[in] pose_setter 节点落位回调，可为空。
-   *  \param[out] out_migrated 本次载入做了 v1 迁移、名称去重，或丢弃了非法/重复边时写 true；可为空。
+   *  \param[out] out_migrated 本次载入做了 v1 迁移、名称去重、补了缺失的 Start，
+   *              或丢弃了非法/重复边时写 true；可为空。
    */
   static bool load(Controller& controller, const std::filesystem::path& root,
                    std::string& out_project_name,

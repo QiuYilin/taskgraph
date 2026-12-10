@@ -44,11 +44,12 @@ TG_LOG_INFO(tg::LogCategory::Node, "graph '{}' node '{}': start", graph, node);
 
 ## 自动日志
 
-- 每个节点在 `Node::computeAndUpdateData()` 里自动记录 start/end（Info/Node），属性/输入/输出每条一条（Info/Data），耗时一条（Info/Timing）。
+- 每个节点在 `Node::execute()` 里自动记录 start/end（Info/Node），属性/输入/输出每条一条（Info/Data），耗时一条（Info/Timing）。
 - 消息语法统一为 `graph 'G' node 'A': ...` 或 `graph 'G': ...`；节点 `start` 带 `(Type)`，Data/Timing/end 不重复类型；输入按端口下标排序。
 - 未挂图的直接调用写 `graph '(detached)' node 'A': ...`。不同图的同名节点靠图名区分；工程内图名唯一由 UI 重命名校验维护，core 不强制。
 - 属性枚举用 `PropertyHints.choices` 标签；摘要压成单行，换行转义。
-- 节点抛异常时记 Error/Node 后原样 rethrow；图级失败记 Error/Graph。
+- 节点抛异常时记 Error/Node 后原样 rethrow；图级失败记 Error/Graph。`startRun` 在 `prepareRun` 校验失败时同样记一条 Error/Graph，工作台 Output 可看到失败原因。
+- Join safety 的“可能跳过/可能重复执行”记 Warning/Graph；互斥强前驱缺弱边是 Error/Graph，直接阻止 run。
 
 ## 多线程
 
@@ -59,4 +60,4 @@ TG_LOG_INFO(tg::LogCategory::Node, "graph '{}' node '{}': start", graph, node);
 
 ## 下游
 
-领域库只覆写 `NodeData::debugSummary()` 返回短摘要（例如点云类型/点数/宽高/字段）；不在 taskgraph 里实现领域指标或强制日志。示例覆写见 `examples/simple-core/IntNodeData.hpp`（`IntData_t` / `DoubleData_t` / `StringData_t`）。
+领域库只覆写 `NodeData::debugSummary()` 返回短摘要（例如点云类型/点数/宽高/字段）；不在 taskgraph 里实现领域指标或强制日志。示例覆写见 `examples/simple-core/IntNodeData.hpp`（`IntData_t` / `StringData_t`）。

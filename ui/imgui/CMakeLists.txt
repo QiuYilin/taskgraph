@@ -26,8 +26,12 @@ set(HPP_HEADER_FILES
     PickNodeKind.hpp
     EditorArea.hpp
     FlowCanvas.hpp
+    FlowCanvasLayout.hpp
+    FlowNodeChrome.hpp
+    ControlPin.hpp
     CanvasRename.hpp
     Properties.hpp
+    Variables.hpp
     Output.hpp
     StatusBar.hpp
     TitleBar.hpp

@@ -13,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+#include "taskgraph/ControlFlow.hpp"
+
 namespace {
 
 constexpr unsigned int kPortIndex = 0;
@@ -192,6 +194,30 @@ class GraphTarget : public ui::UndoTarget {
     return _graph.setInputPresentation(node, index, presentation);
   }
 
+  bool ConnectControl(const ui::ControlLinkSnapshot& link) override {
+    auto from = Find(link.from);
+    auto to = Find(link.to);
+    if (from == nullptr || to == nullptr) {
+      return false;
+    }
+    return from->isConditionNode()
+               ? _graph.connectControl(
+                     tg::Node::ExecOut{from.get(), link.branch}, to)
+               : _graph.connectControl(from, to);
+  }
+
+  bool DisconnectControl(const ui::ControlLinkSnapshot& link) override {
+    auto from = Find(link.from);
+    auto to = Find(link.to);
+    if (from == nullptr || to == nullptr) {
+      return false;
+    }
+    return from->isConditionNode()
+               ? _graph.disconnectControl(
+                     tg::Node::ExecOut{from.get(), link.branch}, to)
+               : _graph.disconnectControl(from, to);
+  }
+
  private:
   tg::Controller& _controller;
   tg::Graph& _graph;
@@ -315,6 +341,60 @@ TEST(Undo, DeleteNodesRestoresExternalEdge) {
   ASSERT_TRUE(stack.Redo(target));
   EXPECT_EQ(graph.getNodes().size(), std::size_t{2});
   EXPECT_EQ(EdgeCount(graph), 0);
+}
+
+TEST(Undo, DeleteNodesRestoresControlEdges) {
+  tg::Controller controller;
+  RegisterKind(controller);
+  controller.registerNodeType(
+      "BranchNode",
+      [] { return std::make_shared<tg::BranchNode>(); }, "Branch");
+  tg::Graph graph("Graph");
+  GraphTarget target(controller, graph);
+  auto a = AddNode(graph, controller, "Alpha");
+  auto cond = std::dynamic_pointer_cast<tg::BranchNode>(
+      controller.createNode("BranchNode"));
+  ASSERT_NE(cond, nullptr);
+  graph.addNode(cond);
+  graph.renameNode(cond, "Cond");
+  auto b = AddNode(graph, controller, "Beta");
+  ASSERT_TRUE(graph.connectControl(a, cond));
+  ASSERT_TRUE(graph.connectControl(cond->else_out, b));
+  ASSERT_EQ(graph.controlEdges().size(), std::size_t{2});
+
+  const std::vector<ClipboardSample> samples{ClipboardSample{cond, 1.0f, 2.0f}};
+  std::vector<ClipboardNode> nodes;
+  nodes.push_back(ui::CaptureNodeSnapshot(*cond, tg::NodePose{1.0f, 2.0f}));
+  std::vector<ui::ControlLinkSnapshot> control_links;
+  ui::CaptureControlLinksForDeletion(samples, graph, control_links);
+  ASSERT_EQ(control_links.size(), std::size_t{2});
+
+  ui::UndoStack stack;
+  ASSERT_TRUE(stack.Push(std::make_unique<ui::DeleteNodesCommand>(
+                             nodes, std::vector<ui::LinkSnapshot>{},
+                             "Delete Nodes", control_links),
+                         target, false));
+  EXPECT_EQ(graph.controlEdges().size(), std::size_t{0});
+
+  ASSERT_TRUE(stack.Undo(target));
+  ASSERT_EQ(graph.controlEdges().size(), std::size_t{2});
+  bool saw_plain = false;
+  bool saw_else = false;
+  for (const tg::ControlConnection& edge : graph.controlEdges()) {
+    if (edge.from->getName() == "Alpha" && edge.to->getName() == "Cond" &&
+        edge.branch == kControlThenBranch) {
+      saw_plain = true;
+    }
+    if (edge.from->getName() == "Cond" && edge.to->getName() == "Beta" &&
+        edge.branch == kControlElseBranch) {
+      saw_else = true;
+    }
+  }
+  EXPECT_TRUE(saw_plain);
+  EXPECT_TRUE(saw_else);
+
+  ASSERT_TRUE(stack.Redo(target));
+  EXPECT_EQ(graph.controlEdges().size(), std::size_t{0});
 }
 
 TEST(Undo, ConnectAndDisconnectCommands) {

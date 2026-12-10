@@ -17,6 +17,14 @@ add_executable(graph_test core/graph_test.cpp)
 target_link_libraries(graph_test PRIVATE taskgraph::Core)
 taskgraph_add_gtest(graph_test)
 
+add_executable(control_flow_test core/control_flow_test.cpp)
+target_link_libraries(control_flow_test PRIVATE taskgraph::Core)
+taskgraph_add_gtest(control_flow_test)
+
+add_executable(variables_test core/variables_test.cpp)
+target_link_libraries(variables_test PRIVATE taskgraph::Core)
+taskgraph_add_gtest(variables_test)
+
 add_executable(nodedata_test core/nodedata_test.cpp)
 target_link_libraries(nodedata_test PRIVATE taskgraph::Core)
 taskgraph_add_gtest(nodedata_test)

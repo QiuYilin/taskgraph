@@ -229,15 +229,22 @@ inline void Ui::ShowWindowTitleBar(
     if (ImGui::MenuItem(tg::ui::Tr("Output"))) {
       ExecuteCommand("view.toggleOutput");
     }
-    if (!_parts.view_windows.empty()) {
-      ImGui::Separator();
-      for (const ViewWindow& view : _parts.view_windows) {
-        const std::string command_id = view.command_id();
-        const std::string view_title = tg::ui::Tr(view.title);
-        if (ImGui::MenuItem(view_title.c_str(), nullptr, false,
-                            _parts.commands.Enabled(command_id))) {
-          ExecuteCommand(command_id);
-        }
+    bool has_view_menu_windows = false;
+    for (const ViewWindow& view : _parts.view_windows) {
+      // 只列属于 View 菜单的独立视图窗口。
+      if (view.menu != ViewWindowMenu::View) {
+        continue;
+      }
+      // 第一项前才加分隔线，避免留下空分隔。
+      if (!has_view_menu_windows) {
+        ImGui::Separator();
+        has_view_menu_windows = true;
+      }
+      const std::string command_id = view.command_id();
+      const std::string view_title = tg::ui::Tr(view.title);
+      if (ImGui::MenuItem(view_title.c_str(), nullptr, false,
+                          _parts.commands.Enabled(command_id))) {
+        ExecuteCommand(command_id);
       }
     }
     if (!_parts.monitor_views.empty()) {
@@ -259,6 +266,27 @@ inline void Ui::ShowWindowTitleBar(
     }
     if (ImGui::MenuItem(tg::ui::Tr("Show Type Names"))) {
       ExecuteCommand("editor.showTypeNames");
+    }
+    ImGui::EndPopup();
+  }
+  ImGui::SameLine(0.0f, kBetweenControlsEpx * ui_scale);
+  // 点菜单名 Graph 打开菜单。
+  if (TextAction(tg::ui::Tr("Graph"), WidgetMetrics{0.0f, 0.0f, false})) {
+    ImGui::OpenPopup("##TitleGraphMenu");
+  }
+  // Begin / End：Graph 菜单。图级视图入口，Variables 从这里打开。
+  if (ImGui::BeginPopup("##TitleGraphMenu")) {
+    for (const ViewWindow& view : _parts.view_windows) {
+      // 只列 Graph 菜单的图级视图入口。
+      if (view.menu != ViewWindowMenu::Graph) {
+        continue;
+      }
+      const std::string command_id = view.command_id();
+      const std::string view_title = tg::ui::Tr(view.title);
+      if (ImGui::MenuItem(view_title.c_str(), nullptr, false,
+                          _parts.commands.Enabled(command_id))) {
+        ExecuteCommand(command_id);
+      }
     }
     ImGui::EndPopup();
   }

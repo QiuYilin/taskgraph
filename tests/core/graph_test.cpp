@@ -16,15 +16,13 @@
 // - 全部删光后图为空。
 //
 // 删除节点，已经连线
-// - 删掉只有出边的节点：下游入边不再指向它，相关调度边消失，
-//   再 computeAndUpdateData 不会送到已删节点。
-// - 删掉只有入边的节点：上游出边不再指向它，相关调度边消失。
-// - 删掉既有入边又有出边的中间节点：上下游指向它的边都清除；
-//   上下游之间没有直连时，调度边为 0。
+// - 删掉只有出边的节点：下游入边不再指向它。
+// - 删掉只有入边的节点：上游出边不再指向它。
+// - 删掉既有入边又有出边的中间节点：上下游指向它的边都清除。
 // - 删掉其中一个已连线节点后，其余节点和其余边还在。
 //
 // 增加连线
-// - 首次 connect 成功，两端都有 ConnectionInfo，调度边为 1。
+// - 首次 connect 成功，两端都有 ConnectionInfo，且不生成控制边。
 // - 同一对端口再连一次，拒绝。
 // - Port* 连接成功；同一对再连拒绝；空 Port* 拒绝。
 // - connect<DataT> 成功并写入数据边；同一对再连、以及输入改成属性后，由 canConnect 拒绝。
@@ -33,39 +31,39 @@
 // - 同一数据 id、不同 name 可以连；不同 id、空 id 拒绝。
 // - 同一输出连到另一个输入口可以。
 // - 自环拒绝。
-// - 两个源汇入同一节点的两个输入不是环，两条都成功，调度边为 2。
-// - 同一个输出连到两个不同节点，两条都成功，调度边数等于成功条数。
+// - 两个源汇入同一节点的两个输入不是环，两条都成功。
+// - 同一个输出连到两个不同节点，两条都成功。
 // - 菱形 A→B、A→C、B→D、C→D 不是环，四条都成功。
 // - 属性露面的输入拒绝连线；改回端口后可以再连。
 // - 第二个上游接到同一个输入口，connect 返回 false，第一条边还在。
 // - 两节点连上后再连回边，拒绝。
 // - 三节点 A→B→C 后再连 C→A，拒绝。
 // - 四节点 A→B→C→D 后再连 D→A，拒绝。
-// - 同一对节点的两个不同端口各连一条：两条数据边，调度边仍为 1。
+// - 同一对节点的两个不同端口各连一条：两条数据边，控制边仍为 0。
 //
 // 删除连线
 // - 断开指定的一条端口边后，只有这一对端口的 ConnectionInfo 消失，另一对还在。
 // - 删掉某个输入口的入边后，该口两端的 ConnectionInfo 消失，其它口的边还在。
 // - 改成属性等于删掉该口入边并清空该口数据；该节点自己的出边还在。
-// - 删掉入边后，上游 computeAndUpdateData 不再把数据送到该口。
-// - 同一对节点有两条数据边时，disconnectInputsTo 只删其中一条，调度边仍为 1。
-// - disconnect 只删其中一条端口边时，另一条数据边还在，调度边仍为 1。
-// - 删掉这对节点的最后一条数据边后，调度边为 0。disconnect 与 disconnectInputsTo 都一样。
-// - 删掉后再连上同一口，调度边仍为 1。disconnect 后再 connect 也一样。
-// - 扇出到两个节点后，disconnect 掉其中一条，剩下那条的数据边还在，调度边总数为 1。
-// - 唯一一条入边改成属性后，调度边为 0。
+// - 同一对节点有两条数据边时，disconnectInputsTo 只删其中一条，另一条还在。
+// - disconnect 只删其中一条端口边时，另一条数据边还在。
+// - 删掉这对节点的最后一条数据边后，两条都不再留下。
+// - 删掉后再连上同一口可以成功。
+// - 扇出到两个节点后，disconnect 掉其中一条，剩下那条的数据边还在。
+// - 唯一一条入边改成属性后，该口入边消失。
 //
 // 一次 run
 // - setInPortData 把 int 同步进绑定属性；清空后属性为 0。
-// - 两个整数源连到加法节点的两个输入，Controller::run 之后和为两数之和。
+// - 两个整数源连到加法节点的两个输入，加控制边后 Controller::run 和为两数之和。
 //   手写侧用 Out::nodeData() 取出同一份和，不再按下标转型。
 //
 // 手写字面量
-// - setProperty<TestIntData>(In, 值) 断开该口入边和调度边，露面改为属性并写入；别人的 In 返回 false；再 connect 被拒绝。
+// - setProperty<TestIntData>(In, 值) 断开该口入边，露面改为属性并写入；别人的 In 返回 false；再 connect 被拒绝。
 // - 图销毁后回指清空，setProperty 仍写入字面量。
 // - Prop 声明即出现在 getProperties；setProperty 后 get() 与属性表那份值一致。别人的 Prop 返回 false。
 
 #include "taskgraph/Controller.hpp"
+#include "taskgraph/ControlFlow.hpp"
 #include "taskgraph/Error.hpp"
 #include "taskgraph/Graph.hpp"
 #include "taskgraph/Log.hpp"
@@ -101,9 +99,6 @@ constexpr int kLeftInt = 2;
 constexpr int kRightInt = 3;
 constexpr const char* kFilePathName = "file_path";
 constexpr const char* kScenePath = "scene.png";
-
-// taskflow 普通任务的调度边在 dump 里写成 "p... -> p...;"。
-const std::string kScheduleEdgeMark = " -> ";
 
 class PortNode : public tg::Node {
  public:
@@ -389,15 +384,9 @@ class ComputeRecorderNode : public tg::Node {
   bool computed = false;
 };
 
-std::size_t scheduleEdgeCount(tg::Graph& graph) {
-  const std::string dumped = graph.dump();
-  std::size_t count = 0;
-  std::size_t pos = 0;
-  while ((pos = dumped.find(kScheduleEdgeMark, pos)) != std::string::npos) {
-    ++count;
-    pos += kScheduleEdgeMark.size();
-  }
-  return count;
+// 数据边不生成调度边；控制边由 connectControl 单独计数。
+std::size_t controlEdgeCount(const tg::Graph& graph) {
+  return graph.controlEdges().size();
 }
 
 bool hasConnection(const std::list<tg::ConnectionInfo>& edges,
@@ -426,11 +415,6 @@ bool propertyIsInt(const std::shared_ptr<tg::Node::Property>& property,
                    int value) {
   return property != nullptr && std::holds_alternative<int>(property->value) &&
          std::get<int>(property->value) == value;
-}
-
-bool receivedPort(const PortNode& node, unsigned int index) {
-  return std::find(node.received_ports.begin(), node.received_ports.end(),
-                   index) != node.received_ports.end();
 }
 
 // 记录 debugSummary 调用次数，用来验证关掉 Data 后不取摘要。
@@ -510,6 +494,17 @@ bool HasLogContaining(const std::vector<tg::LogRecord>& records,
                      });
 }
 
+// 给运行图补唯一 Start，并扇出到给定控制根。
+std::shared_ptr<tg::StartNode> AddStart(
+    tg::Graph& graph,
+    std::initializer_list<std::shared_ptr<tg::Node>> roots) {
+  auto start = graph.createNode<tg::StartNode>();
+  for (const auto& root : roots) {
+    EXPECT_TRUE(graph.connectControl(start, root));
+  }
+  return start;
+}
+
 TEST(GraphLog, AutoLogsNodePropertiesInputsOutputsAndTiming) {
   GraphLogConfigGuard guard;
   tg::SetLogConfig({tg::LogLevel::Info, tg::kAllLogCategories});
@@ -525,10 +520,12 @@ TEST(GraphLog, AutoLogsNodePropertiesInputsOutputsAndTiming) {
   add->setName("Add");
   graph.addNode(source);
   graph.addNode(add);
+  AddStart(graph, {source});
   ASSERT_TRUE(graph.connect(source->outputPort(kFirstPort),
                             add->inputPort(kFirstPort)));
   ASSERT_TRUE(graph.connect(source->outputPort(kFirstPort),
                             add->inputPort(kSecondPort)));
+  ASSERT_TRUE(graph.connectControl(source, add));
 
   tg::Controller controller;
   controller.run(graph);
@@ -578,6 +575,7 @@ TEST(GraphLog, DisabledDataSkipsSummary) {
   source->setTypeId("CountingSource");
   source->setName("Count");
   graph.addNode(source);
+  AddStart(graph, {source});
 
   tg::Controller controller;
   controller.run(graph);
@@ -604,6 +602,7 @@ TEST(GraphLog, TimingOnlyPresetKeepsTimingRecords) {
   source->setTypeId("IntSource");
   source->setName("Timed");
   graph.addNode(source);
+  AddStart(graph, {source});
 
   tg::Controller controller;
   controller.run(graph);
@@ -618,6 +617,24 @@ TEST(GraphLog, TimingOnlyPresetKeepsTimingRecords) {
   EXPECT_TRUE(HasLogContaining(records, "graph 'TimingGraph': took "));
 }
 
+TEST(GraphLog, StartRunValidationFailureLogsError) {
+  GraphLogConfigGuard guard;
+  tg::SetLogConfig({tg::LogLevel::Error, tg::kAllLogCategories});
+  tg::clearLogRecords();
+
+  tg::Graph graph;
+  graph.setName("NoStart");
+  auto source = std::make_shared<IntSourceNode>(kLeftInt);
+  source->setTypeId("IntSource");
+  source->setName("Source");
+  graph.addNode(source);
+
+  tg::Controller controller;
+  EXPECT_FALSE(controller.startRun(graph)) << "missing Start rejects the run";
+  EXPECT_TRUE(HasLogContaining(CollectGraphLogs(),
+                               "requires exactly one Start"));
+}
+
 TEST(GraphLog, NodeFailureLogsErrorAndRethrows) {
   GraphLogConfigGuard guard;
   tg::SetLogConfig({tg::LogLevel::Error, tg::kAllLogCategories});
@@ -629,6 +646,7 @@ TEST(GraphLog, NodeFailureLogsErrorAndRethrows) {
   throwing->setTypeId("ThrowingNode");
   throwing->setName("Boom");
   graph.addNode(throwing);
+  AddStart(graph, {throwing});
 
   tg::Controller controller;
   EXPECT_THROW(controller.run(graph), tg::NodeError);
@@ -658,6 +676,7 @@ TEST(GraphLog, ParallelNodesKeepTheirOwnOrderAndIdentity) {
   second->setName("P2");
   graph.addNode(first);
   graph.addNode(second);
+  AddStart(graph, {first, second});
 
   tg::Controller controller;
   controller.run(graph);
@@ -690,6 +709,7 @@ TEST(GraphLog, SameNodeNameInDifferentGraphsIsQualified) {
   first->setTypeId("IntSource");
   first->setName("A");
   first_graph.addNode(first);
+  AddStart(first_graph, {first});
 
   tg::Graph second_graph;
   second_graph.setName("G2");
@@ -697,6 +717,7 @@ TEST(GraphLog, SameNodeNameInDifferentGraphsIsQualified) {
   second->setTypeId("IntSource");
   second->setName("A");
   second_graph.addNode(second);
+  AddStart(second_graph, {second});
 
   tg::Controller controller;
   controller.run(first_graph);
@@ -719,7 +740,7 @@ TEST(GraphLog, DetachedNodeUsesDetachedGraphLabel) {
   auto source = std::make_shared<IntSourceNode>(kLeftInt);
   source->setTypeId("IntSource");
   source->setName("Alone");
-  source->computeAndUpdateData();
+  source->execute();
 
   const std::vector<tg::LogRecord> records = CollectGraphLogs();
   EXPECT_TRUE(HasLogContaining(records, "graph '(detached)' node 'Alone'"));
@@ -793,22 +814,14 @@ TEST(GraphRemove, OutOnlyNode) {
   out_only.addNode(sink);
   ASSERT_TRUE(out_only.connect(source->outputPort(kFirstPort), sink->inputPort(kFirstPort)))
       << "只有出边的节点应能连到下游";
-  source->computeAndUpdateData();
-  const auto sink_received = sink->received_ports.size();
-  const auto source_received = source->received_ports.size();
+  ASSERT_TRUE(out_only.connectControl(source, sink)) << "控制边应先连上";
   out_only.removeNode(source);
   EXPECT_FALSE(graphHas(out_only, source)) << "只有出边的节点应已离开图";
   EXPECT_TRUE(graphHas(out_only, sink)) << "下游应还在图里";
   EXPECT_FALSE(hasConnection(sink->incoming(), source, kFirstPort, kFirstPort))
       << "删掉只有出边的节点后，下游入边不应再指向它";
-  EXPECT_EQ(scheduleEdgeCount(out_only), std::size_t{0})
-      << "删掉只有出边的节点后相关调度边应消失";
-  source->computeAndUpdateData();
-  EXPECT_EQ(sink->received_ports.size(), sink_received)
-      << "已删的出边节点不应再往下游送数据";
-  sink->computeAndUpdateData();
-  EXPECT_EQ(source->received_ports.size(), source_received)
-      << "再 computeAndUpdateData 不应送到已删节点";
+  EXPECT_EQ(controlEdgeCount(out_only), std::size_t{0})
+      << "删掉节点后引用它的控制边应消失";
 }
 
 TEST(GraphRemove, InOnlyNode) {
@@ -819,17 +832,13 @@ TEST(GraphRemove, InOnlyNode) {
   in_only.addNode(downstream);
   ASSERT_TRUE(in_only.connect(upstream->outputPort(kFirstPort), downstream->inputPort(kSecondPort)))
       << "只有入边的节点应能接上上游";
-  upstream->computeAndUpdateData();
-  const auto downstream_received = downstream->received_ports.size();
+  ASSERT_TRUE(in_only.connectControl(upstream, downstream));
   in_only.removeNode(downstream);
   EXPECT_FALSE(hasConnection(upstream->outgoing(), downstream, kFirstPort,
                              kSecondPort))
       << "删掉只有入边的节点后，上游出边不应再指向它";
-  EXPECT_EQ(scheduleEdgeCount(in_only), std::size_t{0})
-      << "删掉只有入边的节点后相关调度边应消失";
-  upstream->computeAndUpdateData();
-  EXPECT_EQ(downstream->received_ports.size(), downstream_received)
-      << "删掉只有入边的节点后，上游不应再向它送数据";
+  EXPECT_EQ(controlEdgeCount(in_only), std::size_t{0})
+      << "删掉节点后引用它的控制边应消失";
 }
 
 TEST(GraphRemove, MiddleNode) {
@@ -849,8 +858,6 @@ TEST(GraphRemove, MiddleNode) {
       << "删掉中间节点后上游出边应清除";
   EXPECT_FALSE(hasConnection(tail->incoming(), middle, kFirstPort, kFirstPort))
       << "删掉中间节点后下游入边应清除";
-  EXPECT_EQ(scheduleEdgeCount(middle_graph), std::size_t{0})
-      << "上下游没有直连时，删掉中间节点后调度边应为 0";
 }
 
 TEST(GraphRemove, KeepsOtherNodesAndEdges) {
@@ -887,8 +894,8 @@ TEST(GraphConnect, FirstEdgeAndDuplicate) {
       << "首次 connect 后上游应有 ConnectionInfo";
   EXPECT_TRUE(hasConnection(to->incoming(), from, kFirstPort, kSecondPort))
       << "首次 connect 后下游应有 ConnectionInfo";
-  EXPECT_EQ(scheduleEdgeCount(first_edge), std::size_t{1})
-      << "首次 connect 后调度边应为 1";
+  EXPECT_EQ(controlEdgeCount(first_edge), std::size_t{0})
+      << "数据 connect 不应生成控制边";
   EXPECT_FALSE(first_edge.connect(from->outputPort(kFirstPort), to->inputPort(kSecondPort)))
       << "同一对端口再连一次应拒绝";
 }
@@ -1013,15 +1020,8 @@ TEST(GraphConnect, TwoSourcesTwoInputs) {
       two_sources.connect(right_source->outputPort(kFirstPort), joined->inputPort(kSecondPort));
   EXPECT_TRUE(left_ok) << "第一个源汇入应成功";
   EXPECT_TRUE(right_ok) << "第二个源汇入另一个输入应成功";
-  std::size_t joined_edges = 0;
-  if (left_ok) {
-    ++joined_edges;
-  }
-  if (right_ok) {
-    ++joined_edges;
-  }
-  EXPECT_EQ(scheduleEdgeCount(two_sources), joined_edges)
-      << "两个源汇入两个输入应各有一条调度边";
+  EXPECT_EQ(controlEdgeCount(two_sources), std::size_t{0})
+      << "数据边不生成控制边";
 }
 
 TEST(GraphConnect, PropertyMode) {
@@ -1090,7 +1090,7 @@ TEST(GraphConnect, Triangle) {
       << "三节点 A→B→C 后再连 C→A 应拒绝";
 }
 
-TEST(GraphConnect, TwoDataEdgesOneSchedule) {
+TEST(GraphConnect, TwoDataEdgesNoControlEdge) {
   tg::Graph one_schedule;
   auto pair_from = std::make_shared<PortNode>();
   auto pair_to = std::make_shared<PortNode>();
@@ -1107,8 +1107,8 @@ TEST(GraphConnect, TwoDataEdgesOneSchedule) {
   EXPECT_TRUE(
       hasConnection(pair_from->outgoing(), pair_to, kSecondPort, kSecondPort))
       << "第二条数据边应在";
-  EXPECT_EQ(scheduleEdgeCount(one_schedule), std::size_t{1})
-      << "同一对节点的两条数据边只应有一条调度边";
+  EXPECT_EQ(controlEdgeCount(one_schedule), std::size_t{0})
+      << "同一对节点的两条数据边不产生控制边";
 }
 
 TEST(GraphDisconnect, OneEdgeKeepsTheOther) {
@@ -1199,14 +1199,15 @@ TEST(GraphDisconnect, StopsDelivery) {
   ASSERT_TRUE(delivery.connect(sender->outputPort(kSecondPort), receiver->inputPort(kSecondPort)))
       << "送达测试的第二条边应连上";
   delivery.disconnectInputsTo(receiver, kFirstPort);
-  receiver->received_ports.clear();
-  sender->computeAndUpdateData();
-  EXPECT_FALSE(receivedPort(*receiver, kFirstPort))
-      << "删掉入边后上游不应再把数据送到该口";
-  EXPECT_TRUE(receivedPort(*receiver, kSecondPort)) << "其它口仍应收到数据";
+  EXPECT_FALSE(hasConnection(sender->outgoing(), receiver, kFirstPort, kFirstPort))
+      << "删掉入边后上游出边应消失";
+  EXPECT_FALSE(hasConnection(receiver->incoming(), sender, kFirstPort, kFirstPort))
+      << "删掉入边后下游入边应消失";
+  EXPECT_TRUE(hasConnection(sender->outgoing(), receiver, kSecondPort, kSecondPort))
+      << "其它口的数据边应还在";
 }
 
-TEST(GraphDisconnect, DropScheduleEdges) {
+TEST(GraphDisconnect, DropOneOfTwoDataEdges) {
   tg::Graph drop_one_schedule;
   auto pair_from = std::make_shared<PortNode>();
   auto pair_to = std::make_shared<PortNode>();
@@ -1214,26 +1215,24 @@ TEST(GraphDisconnect, DropScheduleEdges) {
   drop_one_schedule.addNode(pair_to);
   ASSERT_TRUE(
       drop_one_schedule.connect(pair_from->outputPort(kFirstPort), pair_to->inputPort(kFirstPort)))
-      << "调度边测试的第一条数据边应连上";
+      << "第一条数据边应连上";
   ASSERT_TRUE(
       drop_one_schedule.connect(pair_from->outputPort(kSecondPort),
                                 pair_to->inputPort(kSecondPort)))
-      << "调度边测试的第二条数据边应连上";
+      << "第二条数据边应连上";
   drop_one_schedule.disconnectInputsTo(pair_to, kFirstPort);
   EXPECT_FALSE(hasConnection(pair_from->outgoing(), pair_to, kFirstPort, kFirstPort))
       << "只删一条后该数据边应消失";
   EXPECT_TRUE(
       hasConnection(pair_from->outgoing(), pair_to, kSecondPort, kSecondPort))
       << "只删一条后另一条数据边应还在";
-  EXPECT_EQ(scheduleEdgeCount(drop_one_schedule), std::size_t{1})
-      << "同一对节点删掉一条数据边后调度边仍应为 1";
+  EXPECT_EQ(controlEdgeCount(drop_one_schedule), std::size_t{0})
+      << "数据边不产生控制边";
   drop_one_schedule.disconnectInputsTo(pair_to, kSecondPort);
   EXPECT_TRUE(pair_from->outgoing().empty()) << "最后一条数据边应消失";
-  EXPECT_EQ(scheduleEdgeCount(drop_one_schedule), std::size_t{0})
-      << "删掉最后一条数据边后调度边应为 0";
 }
 
-TEST(GraphDisconnect, DisconnectOneOfTwoKeepsOneSchedule) {
+TEST(GraphDisconnect, DisconnectOneOfTwoKeepsTheOther) {
   tg::Graph graph;
   auto from = std::make_shared<PortNode>();
   auto to = std::make_shared<PortNode>();
@@ -1249,11 +1248,11 @@ TEST(GraphDisconnect, DisconnectOneOfTwoKeepsOneSchedule) {
       << "被删的数据边应消失";
   EXPECT_TRUE(hasConnection(from->outgoing(), to, kSecondPort, kSecondPort))
       << "另一条数据边应还在";
-  EXPECT_EQ(scheduleEdgeCount(graph), std::size_t{1})
-      << "同一对节点还留着一条数据边时，调度边应为 1";
+  EXPECT_EQ(controlEdgeCount(graph), std::size_t{0})
+      << "数据边不产生控制边";
 }
 
-TEST(GraphDisconnect, DisconnectLastEdgeDropsSchedule) {
+TEST(GraphDisconnect, DisconnectLastEdgeLeavesNoDataEdge) {
   tg::Graph graph;
   auto from = std::make_shared<PortNode>();
   auto to = std::make_shared<PortNode>();
@@ -1265,11 +1264,11 @@ TEST(GraphDisconnect, DisconnectLastEdgeDropsSchedule) {
       << "disconnect 应删掉这唯一一条";
   EXPECT_TRUE(from->outgoing().empty()) << "数据边应消失";
   EXPECT_TRUE(to->incoming().empty()) << "下游入边应消失";
-  EXPECT_EQ(scheduleEdgeCount(graph), std::size_t{0})
-      << "最后一条数据边删掉后调度边应为 0";
+  EXPECT_EQ(controlEdgeCount(graph), std::size_t{0})
+      << "数据边不产生控制边";
 }
 
-TEST(GraphDisconnect, DisconnectThenReconnectKeepsOneSchedule) {
+TEST(GraphDisconnect, DisconnectThenReconnectDataEdge) {
   tg::Graph graph;
   auto from = std::make_shared<PortNode>();
   auto to = std::make_shared<PortNode>();
@@ -1283,8 +1282,8 @@ TEST(GraphDisconnect, DisconnectThenReconnectKeepsOneSchedule) {
       << "删掉后再连上同一口应成功";
   EXPECT_TRUE(hasConnection(from->outgoing(), to, kFirstPort, kFirstPort))
       << "重连后的数据边应在";
-  EXPECT_EQ(scheduleEdgeCount(graph), std::size_t{1})
-      << "disconnect 后再连上同一口，调度边仍应为 1";
+  EXPECT_EQ(controlEdgeCount(graph), std::size_t{0})
+      << "数据边不产生控制边";
 }
 
 TEST(GraphDisconnect, DisconnectOneFanOutKeepsTheOther) {
@@ -1305,8 +1304,8 @@ TEST(GraphDisconnect, DisconnectOneFanOutKeepsTheOther) {
       << "左边的数据边应消失";
   EXPECT_TRUE(hasConnection(from->outgoing(), right, kSecondPort, kFirstPort))
       << "右边的数据边应还在";
-  EXPECT_EQ(scheduleEdgeCount(graph), std::size_t{1})
-      << "只删掉一个下游后，调度边应只剩右边这一条";
+  EXPECT_EQ(controlEdgeCount(graph), std::size_t{0})
+      << "数据边不产生控制边";
 }
 
 TEST(GraphDisconnect, ReconnectSamePort) {
@@ -1322,8 +1321,8 @@ TEST(GraphDisconnect, ReconnectSamePort) {
   EXPECT_TRUE(reconnect.connect(again_from->outputPort(kFirstPort),
                                 again_to->inputPort(kFirstPort)))
       << "删掉后再连上同一口应成功";
-  EXPECT_EQ(scheduleEdgeCount(reconnect), std::size_t{1})
-      << "删掉后再连上同一口，调度边仍应为 1";
+  EXPECT_EQ(controlEdgeCount(reconnect), std::size_t{0})
+      << "数据边不产生控制边";
 }
 
 TEST(GraphRun, SyncsIntProperty) {
@@ -1344,10 +1343,13 @@ TEST(GraphRun, SumsTwoSources) {
   graph.addNode(left);
   graph.addNode(right);
   graph.addNode(add);
+  const auto start = AddStart(graph, {left, right});
   ASSERT_TRUE(graph.connect(left->outputPort(kFirstPort), add->inputPort(kFirstPort)))
       << "左整数源应连上";
   ASSERT_TRUE(graph.connect(right->outputPort(kFirstPort), add->inputPort(kSecondPort)))
       << "右整数源应连上";
+  ASSERT_TRUE(graph.connectControl(left, add)) << "左源控制边应连上";
+  ASSERT_TRUE(graph.connectControl(right, add)) << "右源控制边应连上";
   tg::Controller controller;
   controller.run(graph);
   EXPECT_EQ(add->sum, kLeftInt + kRightInt) << "一次 run 后应为两数之和";
@@ -1356,13 +1358,14 @@ TEST(GraphRun, SumsTwoSources) {
   ASSERT_NE(sum_data, nullptr) << "输出端口应能按 DataT 取出数据";
   EXPECT_EQ(sum_data->data(), kLeftInt + kRightInt)
       << "nodeData() 的载荷应与加法结果相同";
-  const std::vector<std::shared_ptr<tg::Node>> ran{left, right, add};
+  const std::vector<std::shared_ptr<tg::Node>> ran{left, right, add, start};
   EXPECT_TRUE(sameNodes(graph, ran)) << "一次 run 后节点应仍是这次留下的节点";
 }
 
 TEST(GraphRun, RethrowsNodeError) {
   tg::Graph graph;
-  graph.createNode<ThrowingNode>("boom");
+  auto throwing = graph.createNode<ThrowingNode>("boom");
+  AddStart(graph, {throwing});
   tg::Controller controller;
   EXPECT_THROW(controller.run(graph), tg::NodeError)
       << "节点 compute 抛出的 NodeError 应原样传播给调用方";
@@ -1370,7 +1373,8 @@ TEST(GraphRun, RethrowsNodeError) {
 
 TEST(GraphRun, TryRunReturnsError) {
   tg::Graph graph;
-  graph.createNode<ThrowingNode>("boom");
+  auto throwing = graph.createNode<ThrowingNode>("boom");
+  AddStart(graph, {throwing});
   tg::Controller controller;
   const auto error = controller.tryRun(graph);
   ASSERT_TRUE(error.has_value()) << "tryRun 应返回错误消息";
@@ -1381,8 +1385,10 @@ TEST(GraphRun, SkipsDownstreamAfterThrow) {
   tg::Graph graph;
   auto boom = graph.createNode<ThrowingNode>("boom");
   auto sink = graph.createNode<ComputeRecorderNode>();
+  AddStart(graph, {boom});
   ASSERT_TRUE(graph.connect(boom->outputPort(kFirstPort), sink->inputPort(kFirstPort)))
       << "失败节点应能连到下游";
+  ASSERT_TRUE(graph.connectControl(boom, sink)) << "失败节点控制边应连上";
   tg::Controller controller;
   EXPECT_THROW(controller.run(graph), tg::NodeError)
       << "失败节点的异常应传播";
@@ -1431,15 +1437,8 @@ TEST(GraphConnect, FanOutTwoNodes) {
   const bool to_right = graph.connect(from->outputPort(kFirstPort), right->inputPort(kFirstPort));
   EXPECT_TRUE(to_left) << "扇出到第一个节点应成功";
   EXPECT_TRUE(to_right) << "扇出到第二个节点应成功";
-  std::size_t connected = 0;
-  if (to_left) {
-    ++connected;
-  }
-  if (to_right) {
-    ++connected;
-  }
-  EXPECT_EQ(scheduleEdgeCount(graph), connected)
-      << "扇出的调度边数应等于成功条数";
+  EXPECT_EQ(controlEdgeCount(graph), std::size_t{0})
+      << "数据边不产生控制边";
 }
 
 TEST(GraphConnect, DiamondIsNotCycle) {
@@ -1482,7 +1481,7 @@ TEST(GraphConnect, FourNodeCycle) {
       << "四节点 A→B→C→D 后再连 D→A 应拒绝";
 }
 
-TEST(GraphDisconnect, PropertyDropsSchedule) {
+TEST(GraphDisconnect, PropertyDropsDataEdge) {
   tg::Graph graph;
   auto from = std::make_shared<PortNode>();
   auto to = std::make_shared<PortNode>();
@@ -1490,13 +1489,11 @@ TEST(GraphDisconnect, PropertyDropsSchedule) {
   graph.addNode(to);
   ASSERT_TRUE(graph.connect(from->outputPort(kFirstPort), to->inputPort(kFirstPort)))
       << "改为属性前的唯一入边应连上";
-  ASSERT_EQ(scheduleEdgeCount(graph), std::size_t{1})
-      << "改为属性前应有一条调度边";
   ASSERT_TRUE(graph.setInputPresentation(to, kFirstPort,
                                          tg::InputPresentation::Property))
       << "唯一入边应能改为属性";
-  EXPECT_EQ(scheduleEdgeCount(graph), std::size_t{0})
-      << "唯一一条入边改成属性后调度边应为 0";
+  EXPECT_FALSE(hasConnection(from->outgoing(), to, kFirstPort, kFirstPort))
+      << "唯一一条入边改成属性后应消失";
 }
 
 TEST(NodeSet, SetPropertyDisconnects) {
@@ -1507,8 +1504,6 @@ TEST(NodeSet, SetPropertyDisconnects) {
   graph.addNode(add);
   ASSERT_TRUE(graph.connect(source->outputPort(kFirstPort), add->inputPort(kFirstPort)))
       << "setProperty 前的入边应连上";
-  ASSERT_EQ(scheduleEdgeCount(graph), std::size_t{1})
-      << "setProperty 前应有一条调度边";
   const tg::In<TestIntData> lhs(add.get(), kFirstPort);
   EXPECT_FALSE(source->setProperty<TestIntData>(lhs, kSyncedIntValue))
       << "In 不属于该节点时应返回 false";
@@ -1520,8 +1515,6 @@ TEST(NodeSet, SetPropertyDisconnects) {
       << "setProperty 后入边应消失";
   EXPECT_FALSE(hasConnection(source->outgoing(), add, kFirstPort, kFirstPort))
       << "setProperty 后上游出边应消失";
-  EXPECT_EQ(scheduleEdgeCount(graph), std::size_t{0})
-      << "唯一入边断开后调度边应为 0";
   EXPECT_EQ(add->inputPresentation(kFirstPort), tg::InputPresentation::Property)
       << "setProperty 后该口应以属性露面";
   EXPECT_TRUE(propertyIsInt(add->inputProperty(kFirstPort), kSyncedIntValue))
@@ -1828,10 +1821,13 @@ TEST(GraphRun, PublishesFinishedNodeWhileTheGraphStillRuns) {
   graph.addNode(source);
   graph.addNode(first);
   graph.addNode(second);
+  AddStart(graph, {source});
   ASSERT_TRUE(graph.connect(source->outputPort(kFirstPort),
                             first->inputPort(kFirstPort)));
   ASSERT_TRUE(graph.connect(first->outputPort(kFirstPort),
                             second->inputPort(kFirstPort)));
+  ASSERT_TRUE(graph.connectControl(source, first));
+  ASSERT_TRUE(graph.connectControl(first, second));
 
   tg::Controller controller;
   ASSERT_TRUE(controller.startRun(graph));
@@ -1866,6 +1862,7 @@ TEST(GraphRun, PublishesFinishedNodeWhileTheGraphStillRuns) {
   tg::Graph other;
   auto other_source = std::make_shared<IntSourceNode>(kRightInt);
   other.addNode(other_source);
+  AddStart(other, {other_source});
   ASSERT_TRUE(controller.startRun(other));
   ASSERT_TRUE(wait_until([&] {
     controller.pollRuns();

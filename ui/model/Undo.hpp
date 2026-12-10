@@ -23,6 +23,21 @@ struct LinkSnapshot {
   unsigned int port_in = 0;
 };
 
+/** \brief 一条控制边，两端用 identifier 定位；branch 普通/then=0，else=1。 */
+struct ControlLinkSnapshot {
+  std::string from;
+  std::string to;
+  int branch = kControlPlainBranch;
+  tg::ControlStrength strength = tg::ControlStrength::Strong;
+};
+
+/** \brief 一个图级变量定义；类型只存 id，具体 NodeDataType 由前端按应用注册表解析。 */
+struct VariableSnapshot {
+  std::string name;
+  std::string type_id;
+  std::string initial;
+};
+
 /** \brief 命令落到某个前端上的入口（Command 的目标）。
  *
  *  命令本身不读 ImGui / Qt；前端实现这个接口，把调用转到自己的模型与画布记录。
@@ -42,6 +57,29 @@ class UndoTarget {
 
   /** \brief 断开一条已有节点之间的边。 */
   virtual bool Disconnect(const LinkSnapshot& link) = 0;
+
+  /** \brief 连一条已有节点之间的控制边；默认不支持，前端按需覆写。 */
+  virtual bool ConnectControl(const ControlLinkSnapshot& link) {
+    (void)link;
+    return false;
+  }
+
+  /** \brief 断开一条已有节点之间的控制边；默认不支持，前端按需覆写。 */
+  virtual bool DisconnectControl(const ControlLinkSnapshot& link) {
+    (void)link;
+    return false;
+  }
+
+  /** \brief 改一条已有控制边的强弱；默认不支持，前端按需覆写。 */
+  virtual bool SetControlStrength(const std::string& from,
+                                  const std::string& to, int branch,
+                                  tg::ControlStrength strength) {
+    (void)from;
+    (void)to;
+    (void)branch;
+    (void)strength;
+    return false;
+  }
 
   /** \brief 设置一个节点的画布坐标。 */
   virtual bool MoveNode(const std::string& name, tg::NodePose pose) = 0;
@@ -82,6 +120,34 @@ class UndoTarget {
     (void)to;
     return false;
   }
+
+  /** \brief 按快照加回一个图级变量；默认不支持，前端按需覆写。 */
+  virtual bool AddVariable(const VariableSnapshot& snapshot) {
+    (void)snapshot;
+    return false;
+  }
+
+  /** \brief 删除一个图级变量。 */
+  virtual bool RemoveVariable(const std::string& name) {
+    (void)name;
+    return false;
+  }
+
+  /** \brief 变量改名；引用节点由模型同步。 */
+  virtual bool RenameVariable(const std::string& from, const std::string& to) {
+    (void)from;
+    (void)to;
+    return false;
+  }
+
+  /** \brief 原子替换变量的类型与初值；前端按应用注册表解析。
+   *
+   *  类型和初值必须一起换：只改类型会让旧初值的运行期数据与新类型不符。
+   */
+  virtual bool SetVariableDefinition(const VariableSnapshot& snapshot) {
+    (void)snapshot;
+    return false;
+  }
 };
 
 /** \brief 命令（Command）：一次用户操作；Apply 可重放，Revert 回到前一份状态。 */
@@ -106,9 +172,11 @@ inline const char* CopyLabel(const char* label) {
 class AddNodesCommand : public Command {
  public:
   AddNodesCommand(std::vector<ClipboardNode> nodes,
-                  std::vector<ClipboardEdge> edges, const char* label)
+                  std::vector<ClipboardEdge> edges, const char* label,
+                  std::vector<ClipboardControlEdge> control_edges = {})
       : _nodes(std::move(nodes)),
         _edges(std::move(edges)),
+        _control_edges(std::move(control_edges)),
         _label(detail::CopyLabel(label)) {}
 
   bool Apply(UndoTarget& target) override {
@@ -121,6 +189,14 @@ class AddNodesCommand : public Command {
       }
       target.Connect(LinkSnapshot{_nodes[edge.from].name, edge.port_out,
                                   _nodes[edge.to].name, edge.port_in});
+    }
+    // 数据边之后按 identifier 连控制边；条件分支靠 branch 区分 then/else。
+    for (const ClipboardControlEdge& edge : _control_edges) {
+      if (edge.from >= _nodes.size() || edge.to >= _nodes.size()) {
+        continue;
+      }
+      target.ConnectControl(ControlLinkSnapshot{
+          _nodes[edge.from].name, _nodes[edge.to].name, edge.branch});
     }
     return true;
   }
@@ -137,6 +213,7 @@ class AddNodesCommand : public Command {
  private:
   std::vector<ClipboardNode> _nodes;
   std::vector<ClipboardEdge> _edges;
+  std::vector<ClipboardControlEdge> _control_edges;
   std::string _label;
 };
 
@@ -144,9 +221,11 @@ class AddNodesCommand : public Command {
 class DeleteNodesCommand : public Command {
  public:
   DeleteNodesCommand(std::vector<ClipboardNode> nodes,
-                     std::vector<LinkSnapshot> links, const char* label)
+                     std::vector<LinkSnapshot> links, const char* label,
+                     std::vector<ControlLinkSnapshot> control_links = {})
       : _nodes(std::move(nodes)),
         _links(std::move(links)),
+        _control_links(std::move(control_links)),
         _label(detail::CopyLabel(label)) {}
 
   bool Apply(UndoTarget& target) override {
@@ -163,6 +242,10 @@ class DeleteNodesCommand : public Command {
     for (const LinkSnapshot& link : _links) {
       target.Connect(link);
     }
+    // 控制边随节点一起被删；撤销时节点已在，再按 branch 连回来。
+    for (const ControlLinkSnapshot& link : _control_links) {
+      target.ConnectControl(link);
+    }
     return true;
   }
 
@@ -171,6 +254,7 @@ class DeleteNodesCommand : public Command {
  private:
   std::vector<ClipboardNode> _nodes;
   std::vector<LinkSnapshot> _links;
+  std::vector<ControlLinkSnapshot> _control_links;
   std::string _label;
 };
 
@@ -233,6 +317,65 @@ class DisconnectCommand : public Command {
 
  private:
   LinkSnapshot _link;
+};
+
+/** \brief 连一条控制边。 */
+class ConnectControlCommand : public Command {
+ public:
+  explicit ConnectControlCommand(ControlLinkSnapshot link)
+      : _link(std::move(link)) {}
+
+  bool Apply(UndoTarget& target) override {
+    return target.ConnectControl(_link);
+  }
+  bool Revert(UndoTarget& target) override {
+    return target.DisconnectControl(_link);
+  }
+  const char* Label() const override { return "Connect Control"; }
+
+ private:
+  ControlLinkSnapshot _link;
+};
+
+/** \brief 断一条控制边。 */
+class DisconnectControlCommand : public Command {
+ public:
+  explicit DisconnectControlCommand(ControlLinkSnapshot link)
+      : _link(std::move(link)) {}
+
+  bool Apply(UndoTarget& target) override {
+    return target.DisconnectControl(_link);
+  }
+  bool Revert(UndoTarget& target) override {
+    return target.ConnectControl(_link);
+  }
+  const char* Label() const override { return "Disconnect Control"; }
+
+ private:
+  ControlLinkSnapshot _link;
+};
+
+/** \brief 改一条控制边的 Strong/Weak。 */
+class SetControlStrengthCommand : public Command {
+ public:
+  SetControlStrengthCommand(ControlLinkSnapshot link,
+                            tg::ControlStrength before,
+                            tg::ControlStrength after)
+      : _link(std::move(link)), _before(before), _after(after) {}
+
+  bool Apply(UndoTarget& target) override {
+    return target.SetControlStrength(_link.from, _link.to, _link.branch, _after);
+  }
+  bool Revert(UndoTarget& target) override {
+    return target.SetControlStrength(_link.from, _link.to, _link.branch,
+                                     _before);
+  }
+  const char* Label() const override { return "Edit Control Strength"; }
+
+ private:
+  ControlLinkSnapshot _link;
+  tg::ControlStrength _before = tg::ControlStrength::Strong;
+  tg::ControlStrength _after = tg::ControlStrength::Strong;
 };
 
 /** \brief 改一个属性值。 */
@@ -389,6 +532,84 @@ class RenameGraphCommand : public Command {
  private:
   std::string _from;
   std::string _to;
+};
+
+/** \brief 新增图级变量；撤销即删。 */
+class AddVariableCommand : public Command {
+ public:
+  explicit AddVariableCommand(VariableSnapshot snapshot)
+      : _snapshot(std::move(snapshot)) {}
+
+  bool Apply(UndoTarget& target) override {
+    return target.AddVariable(_snapshot);
+  }
+  bool Revert(UndoTarget& target) override {
+    return target.RemoveVariable(_snapshot.name);
+  }
+  const char* Label() const override { return "Add Variable"; }
+
+ private:
+  VariableSnapshot _snapshot;
+};
+
+/** \brief 删除图级变量；撤销按快照加回。 */
+class RemoveVariableCommand : public Command {
+ public:
+  explicit RemoveVariableCommand(VariableSnapshot snapshot)
+      : _snapshot(std::move(snapshot)) {}
+
+  bool Apply(UndoTarget& target) override {
+    return target.RemoveVariable(_snapshot.name);
+  }
+  bool Revert(UndoTarget& target) override {
+    return target.AddVariable(_snapshot);
+  }
+  const char* Label() const override { return "Remove Variable"; }
+
+ private:
+  VariableSnapshot _snapshot;
+};
+
+/** \brief 变量改名；引用节点由模型同步。 */
+class RenameVariableCommand : public Command {
+ public:
+  RenameVariableCommand(std::string from, std::string to)
+      : _from(std::move(from)), _to(std::move(to)) {}
+
+  bool Apply(UndoTarget& target) override {
+    return target.RenameVariable(_from, _to);
+  }
+  bool Revert(UndoTarget& target) override {
+    return target.RenameVariable(_to, _from);
+  }
+  const char* Label() const override { return "Rename Variable"; }
+
+ private:
+  std::string _from;
+  std::string _to;
+};
+
+/** \brief 变量改类型或初值；类型 id 与初值字符串一起原子替换。 */
+class SetVariableDefinitionCommand : public Command {
+ public:
+  SetVariableDefinitionCommand(VariableSnapshot before, VariableSnapshot after,
+                               const char* label)
+      : _before(std::move(before)),
+        _after(std::move(after)),
+        _label(detail::CopyLabel(label)) {}
+
+  bool Apply(UndoTarget& target) override {
+    return target.SetVariableDefinition(_after);
+  }
+  bool Revert(UndoTarget& target) override {
+    return target.SetVariableDefinition(_before);
+  }
+  const char* Label() const override { return _label.c_str(); }
+
+ private:
+  VariableSnapshot _before;
+  VariableSnapshot _after;
+  std::string _label;
 };
 
 /** \brief 一次用户操作包含多条子命令（粘贴、多选删除等）。 */
@@ -591,6 +812,32 @@ inline void CaptureLinksForDeletion(const std::vector<ClipboardSample>& samples,
       links.push_back(
           CaptureLink(*sample.node, edge.port_out, *edge.adj, edge.port_in));
     }
+  }
+}
+
+/** \brief 收删除前伸到被删集合的控制边：任一端在集合里就收。 */
+inline void CaptureControlLinksForDeletion(
+    const std::vector<ClipboardSample>& samples, const tg::Graph& graph,
+    std::vector<ControlLinkSnapshot>& links) {
+  std::unordered_set<const tg::Node*> removed;
+  removed.reserve(samples.size());
+  for (const ClipboardSample& sample : samples) {
+    if (sample.node != nullptr) {
+      removed.insert(sample.node.get());
+    }
+  }
+  for (const tg::ControlConnection& edge : graph.controlEdges()) {
+    if (edge.from == nullptr || edge.to == nullptr) {
+      continue;
+    }
+    // 两端都不在集合里的控制边不受这次删除影响。
+    if (removed.count(edge.from.get()) == 0 &&
+        removed.count(edge.to.get()) == 0) {
+      continue;
+    }
+    links.push_back(ControlLinkSnapshot{edge.from->getName(),
+                                        edge.to->getName(), edge.branch,
+                                        edge.strength});
   }
 }
 

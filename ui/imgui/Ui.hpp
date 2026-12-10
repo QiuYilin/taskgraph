@@ -8,6 +8,7 @@
 #include "NativePathDialog.hpp"
 #include "ActivityBar.hpp"
 #include "EditorTabs.hpp"
+#include "ControlPin.hpp"
 #include "PortPin.hpp"
 #include "PortRow.hpp"
 #include "ThemeStyle.hpp"
@@ -124,6 +125,7 @@ class ImGuiUndoTarget : public ui::UndoTarget {
   std::vector<tg::Node*>* select_pasted_nodes = nullptr;
   WorkbenchFocus* focus = nullptr;
   ax::NodeEditor::EditorContext* editor = nullptr;
+  ControlPinRegistry* control_pins = nullptr;
 
   bool AddNode(const ClipboardNode& snapshot) override {
     if (graph != nullptr && graph->isRunning()) {
@@ -169,6 +171,10 @@ class ImGuiUndoTarget : public ui::UndoTarget {
     }
     tg::Node* const raw = node.get();
     graph->removeNode(node);
+    // 节点地址可能被复用，清掉全部 exec 引脚身份。
+    if (control_pins != nullptr) {
+      control_pins->Clear();
+    }
     placed_nodes->erase(raw);
     node_poses->erase(raw);
     select_pasted_nodes->erase(
@@ -208,6 +214,68 @@ class ImGuiUndoTarget : public ui::UndoTarget {
     }
     if (!graph->disconnect(from->outputPort(link.port_out),
                            to->inputPort(link.port_in))) {
+      return false;
+    }
+    controller->markDirty();
+    return true;
+  }
+
+  bool ConnectControl(const ui::ControlLinkSnapshot& link) override {
+    if (graph != nullptr && graph->isRunning()) {
+      return false;
+    }
+    auto from = FindNode(link.from);
+    auto to = FindNode(link.to);
+    if (from == nullptr || to == nullptr) {
+      return false;
+    }
+    // 条件源必须用 ExecOut 指定 then/else，普通源用普通重载。
+    const bool connected =
+        from->isConditionNode()
+            ? graph->connectControl(tg::Node::ExecOut{from.get(), link.branch},
+                                    to)
+            : graph->connectControl(from, to);
+    if (!connected) {
+      return false;
+    }
+    graph->setControlStrength(from.get(), to.get(), link.branch, link.strength);
+    controller->markDirty();
+    return true;
+  }
+
+  bool SetControlStrength(const std::string& from_name,
+                          const std::string& to_name, int branch,
+                          tg::ControlStrength strength) override {
+    if (graph == nullptr || graph->isRunning()) {
+      return false;
+    }
+    auto from = FindNode(from_name);
+    auto to = FindNode(to_name);
+    if (from == nullptr || to == nullptr) {
+      return false;
+    }
+    if (!graph->setControlStrength(from.get(), to.get(), branch, strength)) {
+      return false;
+    }
+    controller->markDirty();
+    return true;
+  }
+
+  bool DisconnectControl(const ui::ControlLinkSnapshot& link) override {
+    if (graph != nullptr && graph->isRunning()) {
+      return false;
+    }
+    auto from = FindNode(link.from);
+    auto to = FindNode(link.to);
+    if (from == nullptr || to == nullptr) {
+      return false;
+    }
+    const bool disconnected =
+        from->isConditionNode()
+            ? graph->disconnectControl(
+                  tg::Node::ExecOut{from.get(), link.branch}, to)
+            : graph->disconnectControl(from, to);
+    if (!disconnected) {
       return false;
     }
     controller->markDirty();
@@ -295,6 +363,93 @@ class ImGuiUndoTarget : public ui::UndoTarget {
     return true;
   }
 
+  bool AddVariable(const ui::VariableSnapshot& snapshot) override {
+    if (graph == nullptr || graph->isRunning()) {
+      return false;
+    }
+    const tg::VariableTypeInfo* const info =
+        controller->variableType(snapshot.type_id);
+    if (info == nullptr) {
+      return false;
+    }
+    if (!graph->addGraphVariable(snapshot.name, info->type)) {
+      return false;
+    }
+    // 有初值时按应用注册的解析器还原运行期数据；失败就撤销这次添加。
+    if (!snapshot.initial.empty()) {
+      if (!info->deserialize) {
+        graph->removeGraphVariable(snapshot.name);
+        return false;
+      }
+      std::shared_ptr<tg::NodeData> data = info->deserialize(snapshot.initial);
+      if (data == nullptr) {
+        graph->removeGraphVariable(snapshot.name);
+        return false;
+      }
+      graph->setGraphVariableInitial(snapshot.name, snapshot.initial);
+      if (!graph->setGraphVariableInitialData(snapshot.name,
+                                              std::move(data))) {
+        graph->removeGraphVariable(snapshot.name);
+        return false;
+      }
+    }
+    controller->markDirty();
+    return true;
+  }
+
+  bool RemoveVariable(const std::string& name) override {
+    if (graph == nullptr || graph->isRunning()) {
+      return false;
+    }
+    if (!graph->removeGraphVariable(name)) {
+      return false;
+    }
+    controller->markDirty();
+    return true;
+  }
+
+  bool RenameVariable(const std::string& from,
+                      const std::string& to) override {
+    if (graph == nullptr || graph->isRunning()) {
+      return false;
+    }
+    if (!graph->renameGraphVariable(from, to)) {
+      return false;
+    }
+    controller->markDirty();
+    return true;
+  }
+
+  bool SetVariableDefinition(const ui::VariableSnapshot& snapshot) override {
+    if (graph == nullptr || graph->isRunning() ||
+        graph->findGraphVariable(snapshot.name) == nullptr) {
+      return false;
+    }
+    const tg::VariableTypeInfo* const info =
+        controller->variableType(snapshot.type_id);
+    if (info == nullptr) {
+      return false;
+    }
+    // 先解析初值，避免类型已经换掉、初值却无效的半更新状态。
+    std::shared_ptr<tg::NodeData> data;
+    if (!snapshot.initial.empty()) {
+      if (!info->deserialize) {
+        return false;
+      }
+      data = info->deserialize(snapshot.initial);
+      if (data == nullptr || data->type().id != info->type.id) {
+        return false;
+      }
+    }
+    if (!graph->setGraphVariableType(snapshot.name, info->type)) {
+      return false;
+    }
+    graph->setGraphVariableInitial(snapshot.name, snapshot.initial);
+    graph->setGraphVariableInitialData(snapshot.name, std::move(data));
+    controller->markDirty();
+    return true;
+  }
+
  private:
   std::shared_ptr<tg::Node> FindNode(const std::string& name) const {
     if (graph == nullptr) {
@@ -353,6 +508,14 @@ struct ImGuiPropertyEditState {
   tg::Node* node = nullptr;
   int property_index = 0;
   tg::PropertyValue old_value;
+  bool active = false;
+};
+
+/** \brief Variables 面板初值编辑：记下进入编辑前的序列化字符串。 */
+struct ImGuiVariableInitialEditState {
+  std::string name;
+  std::string before;
+  std::string buffer;
   bool active = false;
 };
 
@@ -483,6 +646,17 @@ class Ui : public UiBase<Ui> {
 
   void AddCommand(Command command) {
     _parts.commands.Set(std::move(command));
+  }
+
+  /** \brief 注册某种变量类型的初值编辑控件；不注册时退回序列化字符串文本框。 */
+  using VariableInitialEditor = std::function<void(std::string&)>;
+
+  void RegisterVariableInitialEditor(std::string type_id,
+                                     VariableInitialEditor editor) {
+    if (type_id.empty() || !editor) {
+      return;
+    }
+    _variable_initial_editors[std::move(type_id)] = std::move(editor);
   }
 
   bool ExecuteCommand(std::string_view id) {
@@ -888,6 +1062,14 @@ class Ui : public UiBase<Ui> {
     output.order = 0;
     output.draw = [this] { ShowOutputContent(); };
     AddPanelView(std::move(output));
+
+    // 图级变量表：从 Graph 菜单打开，可停靠也可浮动。
+    ViewWindow variables;
+    variables.id = "variables";
+    variables.title = "Variables";
+    variables.draw = [this] { ShowVariablesPanel(); };
+    variables.menu = ViewWindowMenu::Graph;
+    AddViewWindow(std::move(variables));
   }
 
   // 退出清理放在 BeforeExit：那时 ImGui 上下文和 GL 上下文都还在。
@@ -1059,6 +1241,9 @@ class Ui : public UiBase<Ui> {
   void ShowLogCategoryChecks();
 
   void ShowOutputContent();
+
+  // 图级变量表：新建/删除/改名/改类型/改初值都走撤销栈。
+  void ShowVariablesPanel();
 
   void ShowSearchSideBar(
       const std::vector<std::shared_ptr<tg::Graph>>& graphs);
@@ -1474,6 +1659,7 @@ class Ui : public UiBase<Ui> {
     target.select_pasted_nodes = &_select_pasted_nodes;
     target.focus = &_focus;
     target.editor = _editor;
+    target.control_pins = &_control_pins;
     return target;
   }
 
@@ -1605,7 +1791,7 @@ class Ui : public UiBase<Ui> {
       }
       samples.push_back(std::move(sample));
     }
-    captured.content = CaptureNodeClipboard(samples);
+    captured.content = CaptureNodeClipboard(samples, *graph);
     return captured;
   }
 
@@ -1636,7 +1822,9 @@ class Ui : public UiBase<Ui> {
   }
 
   // 工程级撤销目标：新建一张图（含节点/边/坐标）。
-  bool AddGraphFromClipboard(const GraphClipboard& clipboard) {
+  bool AddGraphFromClipboard(const GraphClipboard& source) {
+    GraphClipboard clipboard = source;
+    EnsureGraphStartNode(clipboard);
     const std::string name =
         clipboard.name.empty() ? NextGraphName(_controller.getGraphs())
                                : clipboard.name;
@@ -1644,7 +1832,8 @@ class Ui : public UiBase<Ui> {
     _controller.addGraph(graph);
     ImGuiUndoTarget node_target = MakeUndoTarget(*graph);
     ui::AddNodesCommand command(clipboard.content.nodes, clipboard.content.edges,
-                                "Restore Graph");
+                                "Restore Graph",
+                                clipboard.content.control_edges);
     command.Apply(node_target);
     _controller.markDirty();
     return true;
@@ -1678,11 +1867,12 @@ class Ui : public UiBase<Ui> {
     return false;
   }
 
-  // 新建空图并进工程撤销栈；建完选中并就地改名（改名也走撤销）。
+  // 新建空图并进工程撤销栈；图自带 Start，建完选中并就地改名（改名也走撤销）。
   void NewGraphUndoable() {
     GraphClipboard graph;
     graph.name = NextGraphName(_controller.getGraphs());
     graph.valid = true;
+    EnsureGraphStartNode(graph);
     PushProjectUndo(
         std::make_unique<ui::AddGraphCommand>(graph, "New Graph"));
     const auto& graphs = _controller.getGraphs();
@@ -1774,13 +1964,17 @@ class Ui : public UiBase<Ui> {
     // 入边全收，出边只收伸到被删集合外的；撤销整组连回来。
     std::vector<ui::LinkSnapshot> links;
     ui::CaptureLinksForDeletion(samples, links);
+    // 控制边任一端被删都会随节点消失，撤销时整组重连。
+    std::vector<ui::ControlLinkSnapshot> control_links;
+    ui::CaptureControlLinksForDeletion(samples, *graph, control_links);
     tg::Node* const first_removed = samples.front().node.get();
     for (const ClipboardSample& sample : samples) {
       RemoveNodeFromUi(graph, sample.node, nullptr);
     }
     PushUndo(*graph,
              std::make_unique<ui::DeleteNodesCommand>(
-                 std::move(nodes), std::move(links), "Delete Nodes"),
+                 std::move(nodes), std::move(links), "Delete Nodes",
+                 std::move(control_links)),
              true);
     if (selected_node != nullptr && selected_node->get() == first_removed) {
       selected_node->reset();
@@ -1805,6 +1999,24 @@ class Ui : public UiBase<Ui> {
     PushUndo(graph,
              std::make_unique<ui::SetPropertyCommand>(
                  node->getName(), property_index, before, after),
+             false);
+  }
+
+  // 改控制边强弱：命令未应用，成功后由 ImGuiUndoTarget 标脏。
+  void SetControlStrengthFromUi(const std::shared_ptr<tg::Graph>& graph,
+                                const tg::ControlConnection* edge,
+                                tg::ControlStrength strength) {
+    if (graph == nullptr || edge == nullptr || edge->from == nullptr ||
+        edge->to == nullptr || graph->isRunning() ||
+        edge->strength == strength) {
+      return;
+    }
+    PushUndo(*graph,
+             std::make_unique<ui::SetControlStrengthCommand>(
+                 ui::ControlLinkSnapshot{edge->from->getName(),
+                                         edge->to->getName(), edge->branch,
+                                         edge->strength},
+                 edge->strength, strength),
              false);
   }
 
@@ -2021,6 +2233,10 @@ class Ui : public UiBase<Ui> {
   }
 
   void FinishClipboardEdits(const NodeClipboardResult& result) {
+    // 剪切删掉节点后地址可能被复用，清掉全部 exec 引脚身份。
+    if (!result.removed.empty()) {
+      _control_pins.Clear();
+    }
     for (const auto& node : result.removed) {
       if (node == nullptr) {
         continue;
@@ -2069,6 +2285,7 @@ class Ui : public UiBase<Ui> {
     // 剪切在删之前捕快照；删完再捕就拿不到坐标和连边了。
     std::vector<ClipboardNode> cut_nodes;
     std::vector<ui::LinkSnapshot> cut_links;
+    std::vector<ui::ControlLinkSnapshot> cut_control_links;
     if (command == NodeClipboardCommand::Cut) {
       for (const ClipboardSample& sample : samples) {
         if (sample.node == nullptr) {
@@ -2079,6 +2296,7 @@ class Ui : public UiBase<Ui> {
       }
       // 剪切的删除撤销要恢复入边和外部出边。
       ui::CaptureLinksForDeletion(samples, cut_links);
+      ui::CaptureControlLinksForDeletion(samples, *graph, cut_control_links);
     }
     const NodeClipboardResult result = ApplyNodeClipboard(
         command, _node_clipboard, samples, _controller, *graph, anchor,
@@ -2089,7 +2307,8 @@ class Ui : public UiBase<Ui> {
       if (!cut_nodes.empty()) {
         PushUndo(*graph,
                  std::make_unique<ui::DeleteNodesCommand>(
-                     std::move(cut_nodes), std::move(cut_links), "Cut"),
+                     std::move(cut_nodes), std::move(cut_links), "Cut",
+                     std::move(cut_control_links)),
                  true);
       }
       return;
@@ -2129,9 +2348,21 @@ class Ui : public UiBase<Ui> {
                             edge.port_in});
         }
       }
+      // 控制边同样只收两端都在这次新增里的，粘贴命令才能整体重放。
+      std::vector<ClipboardControlEdge> control_edges;
+      for (const tg::ControlConnection& edge : graph->controlEdges()) {
+        const auto from_it = index_by_node.find(edge.from.get());
+        const auto to_it = index_by_node.find(edge.to.get());
+        if (from_it == index_by_node.end() || to_it == index_by_node.end()) {
+          continue;
+        }
+        control_edges.push_back(ClipboardControlEdge{
+            from_it->second, to_it->second, edge.branch});
+      }
       PushUndo(*graph,
                std::make_unique<ui::AddNodesCommand>(
-                   std::move(added), std::move(edges), "Paste"),
+                   std::move(added), std::move(edges), "Paste",
+                   std::move(control_edges)),
                true);
     }
   }
@@ -2530,6 +2761,8 @@ class Ui : public UiBase<Ui> {
     }
     tg::Node* const raw = node.get();
     graph->removeNode(node);
+    // 节点地址可能被复用，清掉全部 exec 引脚身份。
+    _control_pins.Clear();
     _placed_nodes.erase(raw);
     _node_poses.erase(raw);
     _select_pasted_nodes.erase(
@@ -2715,6 +2948,8 @@ class Ui : public UiBase<Ui> {
     }
     _collapsed_graphs.erase(graph.get());
     _undo_stacks.erase(graph.get());
+    _auto_layout_pending.erase(graph.get());
+    _auto_layout_done.erase(graph.get());
     _controller.removeGraph(graph);
     const auto& graphs_after = _controller.getGraphs();
     _focus.AdjustAfterGraphRemoved(removed_index,
@@ -2743,6 +2978,10 @@ class Ui : public UiBase<Ui> {
     _focus.Reset();
     _placed_nodes.clear();
     _node_poses.clear();
+    _auto_layout_pending.clear();
+    _auto_layout_done.clear();
+    _control_pins.Clear();
+    _control_pin_graph = nullptr;
     _undo_stacks.clear();
     _project_undo_stack.Clear();
     _move_snapshot = ImGuiMoveSnapshot{};
@@ -2751,6 +2990,7 @@ class Ui : public UiBase<Ui> {
     _graph_clipboard = GraphClipboard{};
     _select_pasted_nodes.clear();
     _canvas_menu_node = nullptr;
+    _canvas_menu_control_edge = nullptr;
     _pin_context_port = nullptr;
     _rename_graph.reset();
     _rename_node_graph.reset();
@@ -2994,6 +3234,12 @@ class Ui : public UiBase<Ui> {
   tg::Controller& _controller;
   std::unordered_set<tg::Node*> _placed_nodes;
   std::unordered_map<tg::Node*, tg::NodePose> _node_poses;
+  // 画布 exec 引脚身份缓存；换图、删节点、换工程时清空。
+  ControlPinRegistry _control_pins;
+  const tg::Graph* _control_pin_graph = nullptr;
+  // 首次打开没有坐标的图先排一次；完成后记入 done，避免重复移动用户节点。
+  std::unordered_set<const tg::Graph*> _auto_layout_pending;
+  std::unordered_set<const tg::Graph*> _auto_layout_done;
   // 按打开的 graph 页签各存一份撤销历史；关页签、删图、切工程时清掉。
   std::unordered_map<tg::Graph*, ui::UndoStack> _undo_stacks;
   // 工程级撤销（图的新建/删除/改名），与各图栈按全局序号统一排序。
@@ -3002,6 +3248,15 @@ class Ui : public UiBase<Ui> {
   std::uint64_t _next_edit_seq = 0;
   ImGuiMoveSnapshot _move_snapshot;
   ImGuiPropertyEditState _property_edit;
+  // Variables 面板：表格编辑状态与按类型 id 注册的初值控件。
+  ImGuiVariableInitialEditState _variable_initial_edit;
+  std::string _variable_rename_name;
+  std::string _variable_rename_buffer;
+  bool _variable_rename_focus = false;
+  std::string _variables_status;
+  tg::Graph* _variables_graph = nullptr;
+  std::unordered_map<std::string, VariableInitialEditor>
+      _variable_initial_editors;
   ImGuiNodeRemarkEditState _remark_edit;
   bool _remark_editing = false;
   bool _remark_edit_focus = false;
@@ -3012,8 +3267,9 @@ class Ui : public UiBase<Ui> {
   GraphClipboard _graph_clipboard;
   // 粘贴出的节点要等下一帧画进编辑器后再选中。
   std::vector<tg::Node*> _select_pasted_nodes;
-  // 画布节点菜单跨帧记住被右键的节点。
+  // 画布节点菜单跨帧记住被右键的节点；控制边菜单同样跨帧记住边。
   tg::Node* _canvas_menu_node = nullptr;
+  const tg::ControlConnection* _canvas_menu_control_edge = nullptr;
   ProjectPathAction _path_action = ProjectPathAction::None;
   std::string _path_buffer;
   std::string _last_window_title;
@@ -3154,6 +3410,7 @@ class Ui : public UiBase<Ui> {
 #include "FlowCanvas.hpp"
 #include "CanvasRename.hpp"
 #include "Properties.hpp"
+#include "Variables.hpp"
 #include "Output.hpp"
 #include "StatusBar.hpp"
 #include "ProjectPathDialog.hpp"

@@ -54,16 +54,25 @@ void Controller::run(tg::Graph& graph) {
   _last_run_ms.reset();
   const auto start = std::chrono::steady_clock::now();
   try {
+    // lower + 校验 + onRunStart + 发布快照；失败在此抛出，未进入运行。
+    graph.prepareRun();
     _executor.run(graph._taskflow).get();
   } catch (const std::exception& error) {
+    if (graph.isRunning()) {
+      graph.finishRunPublication();
+    }
     TG_LOG_ERROR(LogCategory::Graph, "graph '{}': failed: {}",
                  graph.getName(), error.what());
     throw;
   } catch (...) {
+    if (graph.isRunning()) {
+      graph.finishRunPublication();
+    }
     TG_LOG_ERROR(LogCategory::Graph, "graph '{}': failed: unknown exception",
                  graph.getName());
     throw;
   }
+  graph.finishRunPublication();
   const auto elapsed = std::chrono::steady_clock::now() - start;
   const double milliseconds =
       std::chrono::duration<double, std::milli>(elapsed).count();
@@ -96,7 +105,22 @@ bool Controller::startRun(tg::Graph& graph) {
     TG_LOG_INFO(LogCategory::Graph, "graph '{}': start ({} nodes)",
                 graph.getName(), graph.getNodes().size());
   }
-  graph.beginRunPublication();
+  // prepareRun 同时完成 lower、运行前校验与发布快照；校验失败直接记错误。
+  try {
+    graph.prepareRun();
+  } catch (const std::exception& error) {
+    graph.recordRunResult(std::nullopt, error.what());
+    graph.finishRunPublication();
+    TG_LOG_ERROR(LogCategory::Graph, "graph '{}': failed: {}",
+                 graph.getName(), error.what());
+    return false;
+  } catch (...) {
+    graph.recordRunResult(std::nullopt, kNonStandardRunError);
+    graph.finishRunPublication();
+    TG_LOG_ERROR(LogCategory::Graph, "graph '{}': failed: unknown exception",
+                 graph.getName());
+    return false;
+  }
   InFlightRun flight;
   flight.graph = &graph;
   flight.started = std::chrono::steady_clock::now();
@@ -223,6 +247,30 @@ std::shared_ptr<Node> Controller::createNode(
 
 const std::vector<NodeTypeInfo>& Controller::nodeTypes() const {
   return _node_registry.types();
+}
+
+void Controller::registerVariableType(VariableTypeInfo info) {
+  if (info.type.id.empty()) {
+    return;
+  }
+  for (VariableTypeInfo& existing : _variable_types) {
+    // 同 id 覆盖，保留首次登记的位置。
+    if (existing.type.id == info.type.id) {
+      existing = std::move(info);
+      return;
+    }
+  }
+  _variable_types.push_back(std::move(info));
+}
+
+const VariableTypeInfo* Controller::variableType(
+    const std::string& type_id) const {
+  for (const VariableTypeInfo& info : _variable_types) {
+    if (info.type.id == type_id) {
+      return &info;
+    }
+  }
+  return nullptr;
 }
 
 bool Controller::newProject(const std::filesystem::path& root,

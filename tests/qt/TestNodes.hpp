@@ -92,6 +92,7 @@ class HintsTestNode : public tg::Node {
     tg::PropertyHints mode_hints;
     mode_hints.editor = tg::PropertyEditor::Enum;
     mode_hints.choices = std::vector<std::string>{"A", "B"};
+    mode_hints.choice_ids = std::vector<std::string>{"a", "b"};
     addProperty(kModeProperty, 0, mode_hints);
 
     tg::PropertyHints text_hints;

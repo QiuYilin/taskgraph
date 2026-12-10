@@ -174,7 +174,9 @@ namespace tg {
     return;
   }
 
-  void Node::computeAndUpdateData() {
+  void Node::execute() {
+    // pull 模型：先从入边拉取端口数据，再做日志与 compute。
+    pullIncoming();
     const bool log_node = logEnabled(LogLevel::Info, LogCategory::Node);
     const bool log_data = logEnabled(LogLevel::Info, LogCategory::Data);
     const bool log_timing = logEnabled(LogLevel::Info, LogCategory::Timing);
@@ -237,9 +239,25 @@ namespace tg {
     if (log_node) {
       TG_LOG_INFO(LogCategory::Node, "{}: end", label);
     }
-    for (auto& connection : this->_next) {
-      connection.adj->setInPortData(connection.port_in,
-                                    this->getOutPortData(connection.port_out));
+  }
+
+  void Node::pullIncoming() {
+    const unsigned int input_count = inputPortCount();
+    for (unsigned int index = 0; index < input_count; ++index) {
+      // 属性露面的输入不拉取：compute 直接读绑定属性。
+      if (!isInputShownAsPort(index)) {
+        continue;
+      }
+      std::shared_ptr<NodeData> data;
+      for (const ConnectionInfo& connection : _previous) {
+        if (connection.port_in != index || connection.adj == nullptr) {
+          continue;
+        }
+        data = connection.adj->getOutPortData(connection.port_out);
+        break;
+      }
+      // 无入边或上游尚未产出时写入 nullptr，清掉上一次 run 的旧值。
+      setInPortData(index, std::move(data));
     }
   }
 

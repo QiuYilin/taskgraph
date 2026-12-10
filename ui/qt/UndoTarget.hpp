@@ -55,6 +55,11 @@ class QtUndoTarget : public UndoTarget {
   bool RemoveNode(const std::string& name) override;
   bool Connect(const LinkSnapshot& link) override;
   bool Disconnect(const LinkSnapshot& link) override;
+  bool ConnectControl(const ControlLinkSnapshot& link) override;
+  bool DisconnectControl(const ControlLinkSnapshot& link) override;
+  bool SetControlStrength(const std::string& from, const std::string& to,
+                          int branch,
+                          tg::ControlStrength strength) override;
   bool MoveNode(const std::string& name, tg::NodePose pose) override;
   bool SetProperty(const std::string& node, int property_index,
                    const tg::PropertyValue& value) override;

@@ -127,6 +127,57 @@ bool GraphModel::disconnect(const std::shared_ptr<tg::Node>& from,
   return true;
 }
 
+bool GraphModel::connectControl(const std::shared_ptr<tg::Node>& from,
+                                const std::shared_ptr<tg::Node>& to,
+                                int branch) {
+  if (from == nullptr || to == nullptr || _graph == nullptr) {
+    return false;
+  }
+  const bool connected = from->isConditionNode()
+                             ? _graph->connectControl(
+                                   tg::Node::ExecOut{from.get(), branch}, to)
+                             : _graph->connectControl(from, to);
+  if (!connected) {
+    return false;
+  }
+  _controller.markDirty();
+  emit connectionsChanged();
+  return true;
+}
+
+bool GraphModel::disconnectControl(const std::shared_ptr<tg::Node>& from,
+                                   const std::shared_ptr<tg::Node>& to,
+                                   int branch) {
+  if (from == nullptr || to == nullptr || _graph == nullptr) {
+    return false;
+  }
+  const bool disconnected =
+      from->isConditionNode()
+          ? _graph->disconnectControl(tg::Node::ExecOut{from.get(), branch}, to)
+          : _graph->disconnectControl(from, to);
+  if (!disconnected) {
+    return false;
+  }
+  _controller.markDirty();
+  emit connectionsChanged();
+  return true;
+}
+
+bool GraphModel::setControlStrength(const std::shared_ptr<tg::Node>& from,
+                                    const std::shared_ptr<tg::Node>& to,
+                                    int branch,
+                                    tg::ControlStrength strength) {
+  if (from == nullptr || to == nullptr || _graph == nullptr) {
+    return false;
+  }
+  if (!_graph->setControlStrength(from.get(), to.get(), branch, strength)) {
+    return false;
+  }
+  _controller.markDirty();
+  emit connectionsChanged();
+  return true;
+}
+
 bool GraphModel::setInputPresentation(
     const std::shared_ptr<tg::Node>& node, unsigned int index,
     tg::InputPresentation presentation) {

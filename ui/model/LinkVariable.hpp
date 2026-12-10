@@ -48,3 +48,17 @@ inline bool FindOutgoingConnection(const tg::Graph& graph,
   }
   return false;
 }
+
+// 控制边身份是 controlEdges() 里的元素地址；删除后地址失效。
+inline bool FindControlEdge(const tg::Graph& graph,
+                            const tg::ControlConnection* edge) {
+  if (edge == nullptr) {
+    return false;
+  }
+  for (const tg::ControlConnection& candidate : graph.controlEdges()) {
+    if (&candidate == edge) {
+      return true;
+    }
+  }
+  return false;
+}

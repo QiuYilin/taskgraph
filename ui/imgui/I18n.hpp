@@ -217,6 +217,11 @@ inline std::map<std::string, std::string, std::less<>>& ChineseTable() {
       // 状态栏。
       {"Running", "运行中"},
       {"Last run", "上次运行"},
+      {"Run failed", "运行失败"},
+      {"Join Strength", "Join 强度"},
+      {"Strong", "强"},
+      {"Weak", "弱"},
+      {"Weak (locked)", "弱（锁定）"},
 
       // 工作台动作提示。
       {"Maximize Panel Size", "最大化面板"},

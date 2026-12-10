@@ -15,6 +15,7 @@
 #include <nlohmann/json.hpp>
 
 #include "taskgraph/ConnectionInfo.hpp"
+#include "taskgraph/ControlFlow.hpp"
 #include "taskgraph/Error.hpp"
 #include "taskgraph/Log.hpp"
 
@@ -42,6 +43,13 @@ constexpr const char* kJsonKeyFrom = "from";
 constexpr const char* kJsonKeyOut = "out";
 constexpr const char* kJsonKeyTo = "to";
 constexpr const char* kJsonKeyIn = "in";
+constexpr const char* kJsonKeyControlEdges = "controlEdges";
+constexpr const char* kJsonKeyBranch = "branch";
+constexpr const char* kJsonKeyStrength = "strength";
+constexpr const char* kJsonStrengthStrong = "strong";
+constexpr const char* kJsonStrengthWeak = "weak";
+constexpr const char* kJsonKeyVariables = "variables";
+constexpr const char* kJsonKeyInitial = "initial";
 constexpr const char* kJsonKeyPosition = "position";
 constexpr const char* kJsonKeyX = "x";
 constexpr const char* kJsonKeyY = "y";
@@ -49,13 +57,44 @@ constexpr const char* kValueTypeInt = "int";
 constexpr const char* kValueTypeDouble = "double";
 constexpr const char* kValueTypeString = "string";
 constexpr const char* kValueTypeBool = "bool";
+constexpr const char* kValueTypeEnum = "enum";
 constexpr const char* kPresentationPort = "port";
 constexpr const char* kPresentationProperty = "property";
 constexpr const char* kTempFileSuffix = ".tmp";
 constexpr int kJsonIndentSpaces = 2;
+// 迁移 Start 时放在节点包围盒左侧，避免压住原图。
+constexpr float kMigratedStartGapX = 200.0f;
 
-json PropertyValueToJson(const PropertyValue& value) {
+// 旧 type id 载入迁移：只换节点实例类型，不登记旧 id，新保存写新 id。
+std::string MigrateLegacyNodeTypeId(const std::string& type_id) {
+  if (type_id == "ConditionNode") {
+    return BranchNode::kTypeId;
+  }
+  if (type_id == "CountedConditionNode") {
+    return ForLoopNode::kTypeId;
+  }
+  return type_id;
+}
+
+json PropertyValueToJson(const PropertyValue& value, const PropertyHints& hints,
+                         const std::string& context) {
   json out;
+  if (hints.isEnum()) {
+    if (!hints.hasValidChoices()) {
+      throw ProjectError("cannot serialize " + context +
+                         ": enum choices are not aligned with choice_ids");
+    }
+    const auto* index = std::get_if<int>(&value);
+    const std::string id =
+        index == nullptr ? std::string() : hints.choiceId(*index);
+    if (id.empty()) {
+      throw ProjectError("cannot serialize " + context +
+                         ": enum value has no matching choice id");
+    }
+    out[kJsonKeyValueType] = kValueTypeEnum;
+    out[kJsonKeyValue] = id;
+    return out;
+  }
   std::visit(
       [&out](const auto& held) {
         using Held = std::decay_t<decltype(held)>;
@@ -77,11 +116,44 @@ json PropertyValueToJson(const PropertyValue& value) {
   return out;
 }
 
-bool PropertyValueFromJson(const json& object, PropertyValue& out_value) {
+bool PropertyValueFromJson(const json& object, const PropertyHints& hints,
+                           const std::string& context,
+                           PropertyValue& out_value) {
+  if (hints.isEnum() && !hints.hasValidChoices()) {
+    throw ProjectError("cannot load " + context +
+                       ": enum choices are not aligned with choice_ids");
+  }
   if (!object.contains(kJsonKeyValueType) || !object.contains(kJsonKeyValue)) {
+    if (hints.isEnum()) {
+      throw ProjectError("cannot load " + context +
+                         ": enum value is missing valueType/value");
+    }
     return false;
   }
   const std::string type = object.at(kJsonKeyValueType).get<std::string>();
+  if (hints.isEnum()) {
+    if (type != kValueTypeEnum) {
+      throw ProjectError("cannot load " + context +
+                         ": enum value must use valueType '" +
+                         kValueTypeEnum + "'");
+    }
+    if (!object.at(kJsonKeyValue).is_string()) {
+      throw ProjectError("cannot load " + context +
+                         ": enum value must be a choice id string");
+    }
+    const std::string id = object.at(kJsonKeyValue).get<std::string>();
+    const int index = hints.choiceIndexById(id);
+    if (index < 0) {
+      throw ProjectError("cannot load " + context + ": unknown enum choice id '" +
+                         id + "'");
+    }
+    out_value = index;
+    return true;
+  }
+  if (type == kValueTypeEnum) {
+    throw ProjectError("cannot load " + context +
+                       ": valueType 'enum' on a non-enum property");
+  }
   if (type == kValueTypeInt) {
     out_value = object.at(kJsonKeyValue).get<int>();
     return true;
@@ -167,7 +239,10 @@ json SerializeNode(const Node& node, std::size_t node_id,
     if (property == nullptr) {
       continue;
     }
-    json property_json = PropertyValueToJson(property->value);
+    const std::string context =
+        "property '" + property->name + "' on node '" + node.getName() + "'";
+    json property_json =
+        PropertyValueToJson(property->value, property->hints, context);
     property_json[kJsonKeyName] = property->name;
     if (std::holds_alternative<std::string>(property->value) &&
         property->hints.is_project_path) {
@@ -186,7 +261,10 @@ json SerializeNode(const Node& node, std::size_t node_id,
     input_json[kJsonKeyPresentation] =
         PresentationToString(node.inputPresentation(index));
     if (auto property = node.inputProperty(index)) {
-      json value_json = PropertyValueToJson(property->value);
+      const std::string context = "input " + std::to_string(index) +
+                                  " on node '" + node.getName() + "'";
+      json value_json =
+          PropertyValueToJson(property->value, property->hints, context);
       if (std::holds_alternative<std::string>(property->value) &&
           property->hints.is_project_path) {
         value_json[kJsonKeyValue] = ProjectIo::toProjectRelative(
@@ -212,6 +290,21 @@ json SerializeGraph(const Graph& graph, const std::filesystem::path& root,
                     const NodePoseGetter& pose_getter) {
   json graph_json;
   graph_json[kJsonKeyName] = graph.getName();
+
+  // 变量表只写类型 id 与初值字符串；具体类型由应用在打开时按 id 解析。
+  json variables = json::array();
+  for (const GraphVariable& variable : graph.graphVariables()) {
+    json variable_json;
+    variable_json[kJsonKeyName] = variable.name;
+    variable_json[kJsonKeyType] = variable.type.id;
+    if (!variable.initial_serialized.empty()) {
+      variable_json[kJsonKeyInitial] = variable.initial_serialized;
+    }
+    variables.push_back(std::move(variable_json));
+  }
+  if (!variables.empty()) {
+    graph_json[kJsonKeyVariables] = std::move(variables);
+  }
 
   const auto& nodes = graph.getNodes();
   std::unordered_map<const Node*, int> node_ids;
@@ -250,6 +343,26 @@ json SerializeGraph(const Graph& graph, const std::filesystem::path& root,
     }
   }
   graph_json[kJsonKeyConnections] = std::move(connections);
+
+  json control_edges = json::array();
+  for (const ControlConnection& edge : graph.controlEdges()) {
+    if (edge.from == nullptr || edge.to == nullptr) {
+      continue;
+    }
+    const auto from_it = node_ids.find(edge.from.get());
+    const auto to_it = node_ids.find(edge.to.get());
+    if (from_it == node_ids.end() || to_it == node_ids.end()) {
+      continue;
+    }
+    control_edges.push_back(
+        {{kJsonKeyFrom, from_it->second},
+         {kJsonKeyTo, to_it->second},
+         {kJsonKeyBranch, edge.branch},
+         {kJsonKeyStrength, edge.strength == ControlStrength::Weak
+                                 ? kJsonStrengthWeak
+                                 : kJsonStrengthStrong}});
+  }
+  graph_json[kJsonKeyControlEdges] = std::move(control_edges);
   return graph_json;
 }
 
@@ -283,15 +396,18 @@ void LoadNodeFields(Node& node, const json& node_json,
         continue;
       }
       const std::string name = property_json.at(kJsonKeyName).get<std::string>();
-      PropertyValue value;
-      if (!PropertyValueFromJson(property_json, value)) {
-        continue;
-      }
       for (auto& property : native) {
-        if (property != nullptr && property->name == name) {
-          ApplyPropertyValue(*property, value, root);
-          break;
+        if (property == nullptr || property->name != name) {
+          continue;
         }
+        const std::string context =
+            "property '" + name + "' on node '" + node.getName() + "'";
+        PropertyValue value;
+        if (PropertyValueFromJson(property_json, property->hints, context,
+                                  value)) {
+          ApplyPropertyValue(*property, value, root);
+        }
+        break;
       }
     }
   }
@@ -309,9 +425,12 @@ void LoadNodeFields(Node& node, const json& node_json,
             index, PresentationFromString(
                        input_json.at(kJsonKeyPresentation).get<std::string>()));
       }
-      PropertyValue value;
-      if (PropertyValueFromJson(input_json, value)) {
-        if (auto property = node.inputProperty(index)) {
+      if (auto property = node.inputProperty(index)) {
+        const std::string context = "input " + std::to_string(index) +
+                                    " on node '" + node.getName() + "'";
+        PropertyValue value;
+        if (PropertyValueFromJson(input_json, property->hints, context,
+                                  value)) {
           ApplyPropertyValue(*property, value, root);
         }
       }
@@ -325,6 +444,114 @@ void LoadNodeFields(Node& node, const json& node_json,
     pose.y = position.value(kJsonKeyY, 0.0f);
     pose_setter(node, pose);
   }
+}
+
+// 变量表必须先于节点载入：Get/Set 的端口类型和 variable 属性解析都依赖它。
+void LoadGraphVariables(Graph& graph, const json& graph_json,
+                        const Controller& controller) {
+  if (!graph_json.contains(kJsonKeyVariables) ||
+      !graph_json.at(kJsonKeyVariables).is_array()) {
+    return;
+  }
+  for (const json& variable_json : graph_json.at(kJsonKeyVariables)) {
+    const std::string name = variable_json.value(kJsonKeyName, std::string());
+    const std::string type_id =
+        variable_json.value(kJsonKeyType, std::string());
+    if (name.empty()) {
+      throw ProjectError("graph variable without a name");
+    }
+    const VariableTypeInfo* const info = controller.variableType(type_id);
+    if (info == nullptr) {
+      throw ProjectError("unknown variable type: " + type_id);
+    }
+    if (!graph.addGraphVariable(name, info->type)) {
+      throw ProjectError("duplicate or invalid graph variable: " + name);
+    }
+    const std::string initial =
+        variable_json.value(kJsonKeyInitial, std::string());
+    if (initial.empty()) {
+      continue;
+    }
+    if (!info->deserialize) {
+      throw ProjectError("variable type '" + type_id + "' has no deserializer");
+    }
+    std::shared_ptr<NodeData> data = info->deserialize(initial);
+    if (data == nullptr) {
+      throw ProjectError("cannot deserialize initial value for variable '" +
+                         name + "'");
+    }
+    graph.setGraphVariableInitial(name, initial);
+    if (!graph.setGraphVariableInitialData(name, std::move(data))) {
+      throw ProjectError("initial value type does not match variable '" +
+                         name + "' type '" + type_id + "'");
+    }
+  }
+}
+
+// 旧工程没有 Start 时补一个，并连到所有控制根；返回是否做了迁移。
+bool EnsureStartEntry(Controller& controller, Graph& graph,
+                      const NodePoseSetter& pose_setter,
+                      const std::unordered_map<const Node*, NodePose>& poses) {
+  bool has_start = false;
+  bool has_executable = false;
+  for (const auto& node : graph.getNodes()) {
+    if (node == nullptr) {
+      continue;
+    }
+    has_start = has_start || node->isStartNode();
+    has_executable = has_executable || !node->isPureDataSource();
+  }
+  if (has_start || !has_executable) {
+    return false;
+  }
+  auto start = controller.createNode(StartNode::kTypeId);
+  if (start == nullptr) {
+    TG_LOG_ERROR(LogCategory::IO,
+                 "open project: graph '{}' has no Start and StartNode is not "
+                 "registered",
+                 graph.getName());
+    return false;
+  }
+  graph.addNode(start);
+
+  std::unordered_set<const Node*> targets;
+  for (const ControlConnection& edge : graph.controlEdges()) {
+    if (edge.to != nullptr) {
+      targets.insert(edge.to.get());
+    }
+  }
+  for (const auto& node : graph.getNodes()) {
+    if (node == nullptr || node == start || node->isPureDataSource() ||
+        targets.count(node.get()) != 0) {
+      continue;
+    }
+    graph.connectControl(start, node);
+  }
+
+  if (pose_setter) {
+    bool has_pose = false;
+    float min_x = 0.0f;
+    float min_y = 0.0f;
+    for (const auto& entry : poses) {
+      const NodePose& pose = entry.second;
+      if (!has_pose || pose.x < min_x || (pose.x == min_x && pose.y < min_y)) {
+        has_pose = true;
+        min_x = pose.x;
+        min_y = pose.y;
+      }
+    }
+    NodePose pose;
+    if (has_pose) {
+      pose.x = min_x - kMigratedStartGapX;
+      pose.y = min_y;
+    }
+    pose_setter(*start, pose);
+  }
+  TG_LOG_INFO(LogCategory::IO,
+              "open project: graph '{}' has no Start; added one and connected "
+              "control roots",
+              graph.getName());
+  return true;
 }
 
 }  // namespace
@@ -444,7 +671,14 @@ bool ProjectIo::save(const Controller& controller,
     }
     const std::filesystem::path relative = graphFileRelativePath(index);
     const std::filesystem::path absolute = root / relative;
-    const json graph_json = SerializeGraph(*graph, root, pose_getter);
+    json graph_json;
+    try {
+      graph_json = SerializeGraph(*graph, root, pose_getter);
+    } catch (const std::exception& error) {
+      TG_LOG_ERROR(LogCategory::IO, "save project: cannot serialize graph '{}': {}",
+                   graph->getName(), error.what());
+      return false;
+    }
     if (!WriteTextAtomic(absolute, graph_json.dump(kJsonIndentSpaces))) {
       TG_LOG_ERROR(LogCategory::IO, "save project: failed writing {}", absolute.string());
       return false;
@@ -482,7 +716,8 @@ bool ProjectIo::load(Controller& controller, const std::filesystem::path& root,
 
   const std::uint32_t version =
       manifest.value(kJsonKeyFileVersion, static_cast<std::uint32_t>(0));
-  // 兼容 v1（name 等于 type、允许重名）、v2、v3 与当前 v4。
+  // 兼容 v1（name 等于 type、允许重名）到当前 v6；枚举属性从 v6 起按稳定
+  // 身份读写，旧版本里的枚举下标不再接受。
   if (version < 1 || version > kProjectFileVersion) {
     TG_LOG_ERROR(LogCategory::IO, "open project: unsupported fileVersion {}", version);
     return false;
@@ -506,20 +741,34 @@ bool ProjectIo::load(Controller& controller, const std::filesystem::path& root,
         graph_input >> graph_json;
         auto graph = std::make_shared<Graph>(
             graph_json.value(kJsonKeyName, std::string("Graph")));
+        // 先建变量表：节点端口类型与 variable 属性都按它解析。
+        LoadGraphVariables(*graph, graph_json, controller);
+
+        std::unordered_map<const Node*, NodePose> loaded_poses;
+        const NodePoseSetter capture_pose =
+            [&](Node& node, const NodePose& pose) {
+              loaded_poses[&node] = pose;
+              if (pose_setter) {
+                pose_setter(node, pose);
+              }
+            };
 
         std::vector<std::shared_ptr<Node>> loaded_nodes;
         if (graph_json.contains(kJsonKeyNodes) &&
             graph_json.at(kJsonKeyNodes).is_array()) {
           for (const json& node_json : graph_json.at(kJsonKeyNodes)) {
-            const std::string type_id =
+            const std::string saved_type_id =
                 node_json.at(kJsonKeyType).get<std::string>();
+            const std::string type_id = MigrateLegacyNodeTypeId(saved_type_id);
+            // 旧 type id 载入后需要另存为新 id。
+            migrated = migrated || type_id != saved_type_id;
             auto node = controller.createNode(type_id);
             if (node == nullptr) {
-              throw tg::ProjectError("unknown node type: " + type_id);
+              throw tg::ProjectError("unknown node type: " + saved_type_id);
             }
             // 先入图再填属性，保证端口与绑定属性已生成。
             graph->addNode(node);
-            LoadNodeFields(*node, node_json, root, pose_setter);
+            LoadNodeFields(*node, node_json, root, capture_pose);
             // 属性里的点类型可能改变端口类型；建边前刷新，canConnect 按最终类型判断。
             graph->refreshPortTypes(node);
             // v2 保留存档 identifier；v1 的名称等于 kind，交给 addNode 去重。
@@ -573,6 +822,80 @@ bool ProjectIo::load(Controller& controller, const std::filesystem::path& root,
                   graph->getName());
             }
           }
+        }
+
+        // 控制边来自单独的数组；缺省为空，兼容 v1–v4，不自动推导。
+        std::unordered_set<const Node*> explicit_strength_targets;
+        if (graph_json.contains(kJsonKeyControlEdges) &&
+            graph_json.at(kJsonKeyControlEdges).is_array()) {
+          for (const json& edge : graph_json.at(kJsonKeyControlEdges)) {
+            const int from = edge.at(kJsonKeyFrom).get<int>();
+            const int to = edge.at(kJsonKeyTo).get<int>();
+            const int branch = edge.value(kJsonKeyBranch, 0);
+            if (from < 0 || to < 0 ||
+                static_cast<std::size_t>(from) >= loaded_nodes.size() ||
+                static_cast<std::size_t>(to) >= loaded_nodes.size()) {
+              throw tg::ProjectError("control edge node id out of range");
+            }
+            const std::shared_ptr<Node>& upstream =
+                loaded_nodes[static_cast<std::size_t>(from)];
+            const std::shared_ptr<Node>& downstream =
+                loaded_nodes[static_cast<std::size_t>(to)];
+            const bool connected =
+                upstream->isConditionNode()
+                    ? graph->connectControl(Node::ExecOut{upstream.get(), branch},
+                                            downstream)
+                    : graph->connectControl(upstream, downstream);
+            if (!connected) {
+              migrated = true;
+              TG_LOG_ERROR(LogCategory::IO,
+                  "open project: dropped control edge '{}' -> '{}' branch {} "
+                  "in graph '{}'",
+                  upstream->getName(), downstream->getName(), branch,
+                  graph->getName());
+              continue;
+            }
+            if (edge.contains(kJsonKeyStrength)) {
+              const std::string strength =
+                  edge.at(kJsonKeyStrength).get<std::string>();
+              explicit_strength_targets.insert(downstream.get());
+              if (!graph->setControlStrength(
+                      upstream.get(), downstream.get(), branch,
+                      strength == kJsonStrengthWeak ? ControlStrength::Weak
+                                                    : ControlStrength::Strong)) {
+                TG_LOG_WARN(LogCategory::IO,
+                            "open project: ignored invalid strength '{}' on "
+                            "control edge '{}' -> '{}' in graph '{}'",
+                            strength, upstream->getName(), downstream->getName(),
+                            graph->getName());
+              }
+            }
+          }
+        }
+        // 旧 v5 没有 strength：目标有 Start/condition 入边时全部 Weak，否则全部 Strong。
+        {
+          std::unordered_map<const Node*, bool> weak_target;
+          for (const ControlConnection& edge : graph->controlEdges()) {
+            if (edge.from == nullptr || edge.to == nullptr) {
+              continue;
+            }
+            weak_target[edge.to.get()] =
+                weak_target[edge.to.get()] ||
+                edge.from->isStartNode() || edge.from->isConditionNode();
+          }
+          for (const ControlConnection& edge : graph->controlEdges()) {
+            if (edge.from == nullptr || edge.to == nullptr ||
+                explicit_strength_targets.count(edge.to.get()) != 0) {
+              continue;
+            }
+            graph->setControlStrength(
+                edge.from.get(), edge.to.get(), edge.branch,
+                weak_target[edge.to.get()] ? ControlStrength::Weak
+                                           : ControlStrength::Strong);
+          }
+        }
+        if (EnsureStartEntry(controller, *graph, pose_setter, loaded_poses)) {
+          migrated = true;
         }
         loaded_graphs.push_back(std::move(graph));
       }

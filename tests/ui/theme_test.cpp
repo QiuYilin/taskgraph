@@ -79,6 +79,13 @@ TEST(Theme, Tokens) {
       << "dark sidebar border";
   EXPECT_GT(dark->tokens.button_background.a, 0.01f)
       << "dark secondary button gets visible fallback";
+  EXPECT_TRUE(SameColor(dark->tokens.control_edge,
+                        theme_detail::Rgb255(255, 255, 255)))
+      << "dark control edge is neutral white";
+  EXPECT_TRUE(SameColor(
+      dark->tokens.control_edge_weak,
+      theme_detail::WithAlpha(dark->tokens.control_edge, kControlEdgeWeakAlpha)))
+      << "dark weak control edge fades the control edge";
 
   EXPECT_TRUE(SameColor(light->tokens.editor_background,
                         theme_detail::Rgb255(255, 255, 255)))
@@ -110,6 +117,13 @@ TEST(Theme, Tokens) {
   EXPECT_TRUE(SameColor(light->tokens.focus_border,
                         theme_detail::Rgb255(0, 95, 184)))
       << "light focus border";
+  EXPECT_TRUE(SameColor(light->tokens.control_edge,
+                        theme_detail::Rgb255(59, 59, 59)))
+      << "light control edge is neutral dark gray";
+  EXPECT_TRUE(SameColor(light->tokens.control_edge_weak,
+                        theme_detail::WithAlpha(light->tokens.control_edge,
+                                                kControlEdgeWeakAlpha)))
+      << "light weak control edge fades the control edge";
   EXPECT_TRUE(SameColor(light->tokens.menu_border,
                         theme_detail::Rgb255(206, 206, 206)))
       << "light menu border";
@@ -181,12 +195,26 @@ TEST(Theme, HelloImGuiAdapterMapsAccentAndColors) {
   EXPECT_TRUE(SameColor(dark.tokens.editor_type_foreground,
                         theme_detail::Rgb255(78, 201, 176)))
       << "dark type accent is fixed";
+  EXPECT_TRUE(SameColor(dark.tokens.control_edge,
+                        theme_detail::Rgb255(255, 255, 255)))
+      << "adapter maps dark control edge to neutral white";
+  EXPECT_TRUE(SameColor(dark.tokens.control_edge_weak,
+                        theme_detail::WithAlpha(dark.tokens.control_edge,
+                                                kControlEdgeWeakAlpha)))
+      << "adapter fades dark weak control edge";
 
   const Theme light =
       hello_theme::BuildTheme(hello_theme::kLightThemeId, style);
   EXPECT_TRUE(SameColor(light.tokens.editor_type_foreground,
                         theme_detail::Rgb255(38, 127, 153)))
       << "light type accent is fixed";
+  EXPECT_TRUE(SameColor(light.tokens.control_edge,
+                        theme_detail::Rgb255(59, 59, 59)))
+      << "adapter maps light control edge to neutral dark gray";
+  EXPECT_TRUE(SameColor(light.tokens.control_edge_weak,
+                        theme_detail::WithAlpha(light.tokens.control_edge,
+                                                kControlEdgeWeakAlpha)))
+      << "adapter fades light weak control edge";
 
   EXPECT_TRUE(hello_theme::IsKnownThemeId("light-modern"));
   EXPECT_FALSE(hello_theme::IsKnownThemeId("darcula"));

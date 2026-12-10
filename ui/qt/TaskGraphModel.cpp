@@ -12,6 +12,7 @@
 
 #include <QtNodes/StyleCollection>
 
+#include "ControlPorts.hpp"
 #include "GraphModel.hpp"
 
 namespace {
@@ -34,6 +35,7 @@ constexpr const char* kValueTypeInt = "int";
 constexpr const char* kValueTypeDouble = "double";
 constexpr const char* kValueTypeBool = "bool";
 constexpr const char* kValueTypeString = "string";
+constexpr const char* kValueTypeEnum = "enum";
 constexpr const char* kPresentationProperty = "property";
 constexpr const char* kPresentationPort = "port";
 
@@ -42,9 +44,21 @@ QtNodes::NodeDataType ToQtNodeDataType(const tg::NodeDataType& type) {
                                QString::fromStdString(type.name)};
 }
 
-// 剪贴板/撤销只带属性值，不带端口上算出的 NodeData。
-QJsonObject PropertyToJson(const tg::PropertyValue& value) {
+// 剪贴板/撤销只带属性值，不带端口上算出的 NodeData。枚举值写稳定身份。
+QJsonObject PropertyToJson(const tg::PropertyValue& value,
+                           const tg::PropertyHints& hints) {
   QJsonObject out;
+  if (hints.isEnum()) {
+    const auto* index = std::get_if<int>(&value);
+    if (index != nullptr) {
+      const std::string& id = hints.choiceId(*index);
+      if (!id.empty()) {
+        out[kJsonValueType] = kValueTypeEnum;
+        out[kJsonValue] = QString::fromStdString(id);
+      }
+    }
+    return out;
+  }
   std::visit(
       [&out](const auto& held) {
         using Held = std::decay_t<decltype(held)>;
@@ -66,11 +80,28 @@ QJsonObject PropertyToJson(const tg::PropertyValue& value) {
   return out;
 }
 
-bool PropertyFromJson(const QJsonObject& object, tg::PropertyValue& out) {
+bool PropertyFromJson(const QJsonObject& object,
+                      const tg::PropertyHints& hints,
+                      tg::PropertyValue& out) {
   if (!object.contains(kJsonValueType) || !object.contains(kJsonValue)) {
     return false;
   }
   const QString type = object.value(kJsonValueType).toString();
+  if (hints.isEnum()) {
+    if (type != QString::fromLatin1(kValueTypeEnum)) {
+      return false;
+    }
+    const int index = hints.choiceIndexById(
+        object.value(kJsonValue).toString().toStdString());
+    if (index < 0) {
+      return false;
+    }
+    out = index;
+    return true;
+  }
+  if (type == QString::fromLatin1(kValueTypeEnum)) {
+    return false;
+  }
   if (type == QString::fromLatin1(kValueTypeInt)) {
     out = object.value(kJsonValue).toInt();
     return true;
@@ -316,6 +347,23 @@ unsigned int TaskGraphModel::VisibleInputIndex(
   return fixed;
 }
 
+bool TaskGraphModel::IsControlInPort(
+    const std::shared_ptr<tg::Node>& node, QtNodes::PortIndex index) const {
+  return node != nullptr &&
+         ::IsControlInputPort(*node, VisibleInputCount(node), index);
+}
+
+bool TaskGraphModel::IsControlOutPort(
+    const std::shared_ptr<tg::Node>& node, QtNodes::PortIndex index) const {
+  return node != nullptr && ::IsControlOutputPort(*node, index);
+}
+
+int TaskGraphModel::BranchForControlOut(
+    const std::shared_ptr<tg::Node>& node, QtNodes::PortIndex index) const {
+  return node != nullptr ? ::ControlBranchForOutput(*node, index)
+                         : kExecPlainBranch;
+}
+
 std::unordered_set<QtNodes::NodeId> TaskGraphModel::allNodeIds() const {
   std::unordered_set<QtNodes::NodeId> ids;
   ids.reserve(_node_by_id.size());
@@ -350,6 +398,33 @@ TaskGraphModel::allConnectionIds(QtNodes::NodeId node_id) const {
         adjacent, connection.port_out, node_id,
         VisibleInputIndex(node, connection.port_in)});
   }
+  if (_graph_model != nullptr && _graph_model->graph() != nullptr) {
+    for (const tg::ControlConnection& edge :
+         _graph_model->graph()->controlEdges()) {
+      if (edge.from == nullptr || edge.to == nullptr) {
+        continue;
+      }
+      // 两端都不含这个节点时不收；另一端必须真有对应 exec 引脚。
+      if (edge.from.get() != node.get() && edge.to.get() != node.get()) {
+        continue;
+      }
+      if (!NodeHasControlInput(*edge.to) || ControlOutputCount(*edge.from) == 0) {
+        continue;
+      }
+      if (edge.from->isConditionNode() && edge.branch != kExecThenBranch &&
+          edge.branch != kExecElseBranch) {
+        continue;
+      }
+      const QtNodes::NodeId out_id = NodeIdOf(edge.from.get());
+      const QtNodes::NodeId in_id = NodeIdOf(edge.to.get());
+      if (out_id == QtNodes::InvalidNodeId || in_id == QtNodes::InvalidNodeId) {
+        continue;
+      }
+      result.insert(QtNodes::ConnectionId{
+          out_id, ControlOutputPortIndex(*edge.from, edge.branch), in_id,
+          ControlInputPortIndex(VisibleInputCount(edge.to))});
+    }
+  }
   return result;
 }
 
@@ -362,29 +437,75 @@ std::unordered_set<QtNodes::ConnectionId> TaskGraphModel::connections(
     return result;
   }
   if (port_type == QtNodes::PortType::Out) {
-    for (const auto& connection : node->outgoing()) {
-      if (connection.port_out != port_index) {
-        continue;
+    if (IsControlOutPort(node, port_index)) {
+      if (_graph_model != nullptr && _graph_model->graph() != nullptr) {
+        for (const tg::ControlConnection& edge :
+             _graph_model->graph()->controlEdges()) {
+          if (edge.from.get() != node.get() || edge.to == nullptr ||
+              !NodeHasControlInput(*edge.to)) {
+            continue;
+          }
+          if (ControlOutputPortIndex(*edge.from, edge.branch) != port_index) {
+            continue;
+          }
+          const QtNodes::NodeId adjacent = NodeIdOf(edge.to.get());
+          if (adjacent == QtNodes::InvalidNodeId) {
+            continue;
+          }
+          result.insert(QtNodes::ConnectionId{
+              node_id, port_index, adjacent,
+              ControlInputPortIndex(VisibleInputCount(edge.to))});
+        }
       }
-      const QtNodes::NodeId adjacent = NodeIdOf(connection.adj.get());
-      if (adjacent == QtNodes::InvalidNodeId) {
-        continue;
+    } else {
+      for (const auto& connection : node->outgoing()) {
+        if (connection.port_out != port_index) {
+          continue;
+        }
+        const QtNodes::NodeId adjacent = NodeIdOf(connection.adj.get());
+        if (adjacent == QtNodes::InvalidNodeId) {
+          continue;
+        }
+        result.insert(QtNodes::ConnectionId{
+            node_id, port_index, adjacent,
+            VisibleInputIndex(connection.adj, connection.port_in)});
       }
-      result.insert(QtNodes::ConnectionId{
-          node_id, port_index, adjacent,
-          VisibleInputIndex(connection.adj, connection.port_in)});
     }
   } else if (port_type == QtNodes::PortType::In) {
-    for (const auto& connection : node->incoming()) {
-      if (VisibleInputIndex(node, connection.port_in) != port_index) {
-        continue;
+    if (IsControlInPort(node, port_index)) {
+      if (_graph_model != nullptr && _graph_model->graph() != nullptr) {
+        for (const tg::ControlConnection& edge :
+             _graph_model->graph()->controlEdges()) {
+          if (edge.to.get() != node.get() || edge.from == nullptr ||
+              ControlInputPortIndex(VisibleInputCount(node)) != port_index) {
+            continue;
+          }
+          if (edge.from->isConditionNode() &&
+              edge.branch != kExecThenBranch &&
+              edge.branch != kExecElseBranch) {
+            continue;
+          }
+          const QtNodes::NodeId adjacent = NodeIdOf(edge.from.get());
+          if (adjacent == QtNodes::InvalidNodeId) {
+            continue;
+          }
+          result.insert(QtNodes::ConnectionId{
+              adjacent, ControlOutputPortIndex(*edge.from, edge.branch),
+              node_id, port_index});
+        }
       }
-      const QtNodes::NodeId adjacent = NodeIdOf(connection.adj.get());
-      if (adjacent == QtNodes::InvalidNodeId) {
-        continue;
+    } else {
+      for (const auto& connection : node->incoming()) {
+        if (VisibleInputIndex(node, connection.port_in) != port_index) {
+          continue;
+        }
+        const QtNodes::NodeId adjacent = NodeIdOf(connection.adj.get());
+        if (adjacent == QtNodes::InvalidNodeId) {
+          continue;
+        }
+        result.insert(QtNodes::ConnectionId{adjacent, connection.port_out,
+                                            node_id, port_index});
       }
-      result.insert(QtNodes::ConnectionId{adjacent, connection.port_out,
-                                          node_id, port_index});
     }
   }
   return result;
@@ -416,6 +537,17 @@ bool TaskGraphModel::connectionPossible(
   if (from == nullptr || to == nullptr) {
     return false;
   }
+  const bool out_control = IsControlOutPort(from, connection_id.outPortIndex);
+  const bool in_control = IsControlInPort(to, connection_id.inPortIndex);
+  // 控制边必须两端都是 exec 引脚；数据边规则由 core 的 canConnect 判断。
+  if (out_control || in_control) {
+    if (!out_control || !in_control || _graph_model->graph() == nullptr) {
+      return false;
+    }
+    const int branch = BranchForControlOut(from, connection_id.outPortIndex);
+    return _graph_model->graph()->canConnectControl(
+        from.get(), to.get(), branch);
+  }
   const tg::Node::Port* out_port = from->outputPort(connection_id.outPortIndex);
   const unsigned int in_fixed = FixedInputIndex(to, connection_id.inPortIndex);
   if (in_fixed == QtNodes::InvalidPortIndex) {
@@ -423,6 +555,7 @@ bool TaskGraphModel::connectionPossible(
   }
   const tg::Node::Port* in_port = to->inputPort(in_fixed);
   return out_port != nullptr && in_port != nullptr &&
+         _graph_model->graph() != nullptr &&
          _graph_model->graph()->canConnect(out_port, in_port);
 }
 
@@ -434,6 +567,22 @@ void TaskGraphModel::addConnection(
   auto from = NodeOf(connection_id.outNodeId);
   auto to = NodeOf(connection_id.inNodeId);
   if (from == nullptr || to == nullptr) {
+    return;
+  }
+  const bool out_control = IsControlOutPort(from, connection_id.outPortIndex);
+  const bool in_control = IsControlInPort(to, connection_id.inPortIndex);
+  if (out_control || in_control) {
+    if (!out_control || !in_control) {
+      return;
+    }
+    const int branch = BranchForControlOut(from, connection_id.outPortIndex);
+    _suppress_connections_reset = true;
+    const bool connected =
+        _graph_model->connectControl(from, to, branch);
+    _suppress_connections_reset = false;
+    if (connected) {
+      emit connectionCreated(connection_id);
+    }
     return;
   }
   const unsigned int in_fixed = FixedInputIndex(to, connection_id.inPortIndex);
@@ -476,9 +625,11 @@ QVariant TaskGraphModel::nodeData(QtNodes::NodeId node_id,
       return style.toJson().toVariantMap();
     }
     case QtNodes::NodeRole::InPortCount:
-      return QVariant::fromValue(VisibleInputCount(node));
+      return QVariant::fromValue(VisibleInputCount(node) +
+                                 ControlInputCount(*node));
     case QtNodes::NodeRole::OutPortCount:
-      return QVariant::fromValue(node->outputPortCount());
+      return QVariant::fromValue(node->outputPortCount() +
+                                 ControlOutputCount(*node));
     case QtNodes::NodeRole::Size: {
       const auto found = _sizes.find(node_id);
       return found != _sizes.end() ? QVariant::fromValue(found->second)
@@ -524,6 +675,72 @@ void TaskGraphModel::RefreshNodeGeometry() {
   }
 }
 
+bool TaskGraphModel::IsControlPort(QtNodes::NodeId node_id,
+                                   QtNodes::PortType port_type,
+                                   QtNodes::PortIndex index) const {
+  const auto node = NodeOf(node_id);
+  if (node == nullptr) {
+    return false;
+  }
+  if (port_type == QtNodes::PortType::In) {
+    return IsControlInPort(node, index);
+  }
+  if (port_type == QtNodes::PortType::Out) {
+    return IsControlOutPort(node, index);
+  }
+  return false;
+}
+
+bool TaskGraphModel::IsControlConnection(
+    QtNodes::ConnectionId const& connection_id) const {
+  const auto from = NodeOf(connection_id.outNodeId);
+  const auto to = NodeOf(connection_id.inNodeId);
+  return from != nullptr && to != nullptr &&
+         IsControlOutPort(from, connection_id.outPortIndex) &&
+         IsControlInPort(to, connection_id.inPortIndex);
+}
+
+tg::ControlStrength TaskGraphModel::ControlStrengthForConnection(
+    QtNodes::ConnectionId const& connection_id) const {
+  const auto from = NodeOf(connection_id.outNodeId);
+  const auto to = NodeOf(connection_id.inNodeId);
+  if (from == nullptr || to == nullptr || _graph_model == nullptr ||
+      _graph_model->graph() == nullptr) {
+    return tg::ControlStrength::Strong;
+  }
+  const int branch = BranchForControlOut(from, connection_id.outPortIndex);
+  for (const tg::ControlConnection& edge :
+       _graph_model->graph()->controlEdges()) {
+    if (edge.from.get() == from.get() && edge.to.get() == to.get() &&
+        edge.branch == branch) {
+      return edge.strength;
+    }
+  }
+  return tg::ControlStrength::Strong;
+}
+
+tg::ControlJoinState TaskGraphModel::ControlJoinStateForNode(
+    QtNodes::NodeId node_id) const {
+  const auto node = NodeOf(node_id);
+  if (node == nullptr || _graph_model == nullptr ||
+      _graph_model->graph() == nullptr) {
+    return tg::ControlJoinState::None;
+  }
+  return _graph_model->graph()->controlJoinState(node.get());
+}
+
+bool TaskGraphModel::SetControlStrength(
+    QtNodes::ConnectionId const& connection_id, tg::ControlStrength strength) {
+  const auto from = NodeOf(connection_id.outNodeId);
+  const auto to = NodeOf(connection_id.inNodeId);
+  if (from == nullptr || to == nullptr || _graph_model == nullptr ||
+      !IsControlOutPort(from, connection_id.outPortIndex)) {
+    return false;
+  }
+  const int branch = BranchForControlOut(from, connection_id.outPortIndex);
+  return _graph_model->setControlStrength(from, to, branch, strength);
+}
+
 QVariant TaskGraphModel::portData(QtNodes::NodeId node_id,
                                   QtNodes::PortType port_type,
                                   QtNodes::PortIndex port_index,
@@ -532,6 +749,34 @@ QVariant TaskGraphModel::portData(QtNodes::NodeId node_id,
   if (node == nullptr || port_type == QtNodes::PortType::None) {
     return {};
   }
+  // Begin / End：控制端口按 exec 语义回答，数据端口仍走原固定端口映射。
+  const auto control_port_data = [role](const QString& caption) -> QVariant {
+    switch (role) {
+      case QtNodes::PortRole::DataType:
+        return QVariant::fromValue(ControlPortDataType());
+      case QtNodes::PortRole::Caption:
+        return caption;
+      case QtNodes::PortRole::CaptionVisible:
+        return true;
+      case QtNodes::PortRole::ConnectionPolicyRole:
+        // 一个控制目标可以有多条入控制边，和 core 的规则一致。
+        return QVariant::fromValue(QtNodes::ConnectionPolicy::Many);
+      case QtNodes::PortRole::Data:
+      default:
+        return {};
+    }
+  };
+
+  if (port_type == QtNodes::PortType::In && IsControlInPort(node, port_index)) {
+    return control_port_data(QString::fromLatin1(ControlInputCaption()));
+  }
+  if (port_type == QtNodes::PortType::Out &&
+      IsControlOutPort(node, port_index)) {
+    const int branch = BranchForControlOut(node, port_index);
+    return control_port_data(
+        QString::fromUtf8(ControlOutputCaption(*node, branch)));
+  }
+
   const tg::PortType tg_type = port_type == QtNodes::PortType::In
                                    ? tg::PortType::In
                                    : tg::PortType::Out;
@@ -584,6 +829,22 @@ bool TaskGraphModel::deleteConnection(
   if (from == nullptr || to == nullptr) {
     return false;
   }
+  const bool out_control = IsControlOutPort(from, connection_id.outPortIndex);
+  const bool in_control = IsControlInPort(to, connection_id.inPortIndex);
+  if (out_control || in_control) {
+    if (!out_control || !in_control) {
+      return false;
+    }
+    const int branch = BranchForControlOut(from, connection_id.outPortIndex);
+    _suppress_connections_reset = true;
+    const bool disconnected =
+        _graph_model->disconnectControl(from, to, branch);
+    _suppress_connections_reset = false;
+    if (disconnected) {
+      emit connectionDeleted(connection_id);
+    }
+    return disconnected;
+  }
   const unsigned int in_fixed = FixedInputIndex(to, connection_id.inPortIndex);
   if (in_fixed == QtNodes::InvalidPortIndex) {
     return false;
@@ -633,7 +894,7 @@ QJsonObject TaskGraphModel::saveNode(QtNodes::NodeId node_id) const {
     if (property == nullptr) {
       continue;
     }
-    QJsonObject property_json = PropertyToJson(property->value);
+    QJsonObject property_json = PropertyToJson(property->value, property->hints);
     property_json[kJsonName] = QString::fromStdString(property->name);
     properties.append(property_json);
   }
@@ -649,7 +910,8 @@ QJsonObject TaskGraphModel::saveNode(QtNodes::NodeId node_id) const {
             ? QString::fromLatin1(kPresentationProperty)
             : QString::fromLatin1(kPresentationPort);
     if (const auto bound = node->inputProperty(index)) {
-      const QJsonObject value_json = PropertyToJson(bound->value);
+      const QJsonObject value_json =
+          PropertyToJson(bound->value, bound->hints);
       input_json[kJsonValueType] = value_json.value(kJsonValueType);
       input_json[kJsonValue] = value_json.value(kJsonValue);
     }
@@ -690,15 +952,19 @@ void TaskGraphModel::loadNode(QJsonObject const& node_json) {
     const QJsonObject property_json = value.toObject();
     const std::string name =
         property_json.value(kJsonName).toString().toStdString();
-    tg::PropertyValue property_value;
-    if (name.empty() || !PropertyFromJson(property_json, property_value)) {
+    if (name.empty()) {
       continue;
     }
     for (std::size_t index = 0; index < native.size(); ++index) {
-      if (native[index] != nullptr && native[index]->name == name) {
-        node->setProperty(static_cast<int>(index), property_value);
-        break;
+      if (native[index] == nullptr || native[index]->name != name) {
+        continue;
       }
+      tg::PropertyValue property_value;
+      if (PropertyFromJson(property_json, native[index]->hints,
+                           property_value)) {
+        node->setProperty(static_cast<int>(index), property_value);
+      }
+      break;
     }
   }
 
@@ -718,10 +984,10 @@ void TaskGraphModel::loadNode(QJsonObject const& node_json) {
             : tg::InputPresentation::Port;
     _graph_model->setInputPresentation(
         node, static_cast<unsigned int>(index), presentation);
-    tg::PropertyValue input_value;
-    if (PropertyFromJson(input_json, input_value)) {
-      if (const auto bound =
-              node->inputProperty(static_cast<unsigned int>(index))) {
+    if (const auto bound =
+            node->inputProperty(static_cast<unsigned int>(index))) {
+      tg::PropertyValue input_value;
+      if (PropertyFromJson(input_json, bound->hints, input_value)) {
         bound->value = std::move(input_value);
       }
     }
