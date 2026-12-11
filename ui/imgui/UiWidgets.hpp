@@ -47,6 +47,11 @@ inline constexpr float kButtonBorderSizeEpx = 1.0f;
 // 下拉框 chevron：以框高中心为原点的小折线。
 inline constexpr float kThemedComboChevronHalfEpx = 3.0f;
 inline constexpr float kThemedComboChevronThicknessEpx = 1.5f;
+// 浮动预览：标题略大，正文与元信息留白；最高占视口 40%。
+inline constexpr float kHoverPreviewTitleScale = 1.25f;
+inline constexpr float kHoverPreviewMetaGapEpx = 4.0f;
+inline constexpr float kHoverPreviewBodyGapEpx = 12.0f;
+inline constexpr float kHoverPreviewMaxHeightRatio = 0.4f;
 
 struct WidgetMetrics {
   float height_ratio = kStandardControlHeightRatio;
@@ -69,15 +74,200 @@ class ScopedStyle {
   void (*_pop)();
 };
 
-// 悬停说明统一走原生 tooltip：限宽换行，空说明不弹。
-inline void ShowDescriptionTooltip(std::string_view text,
-                                   float wrap_width_epx) {
+// tooltip 放置：优先被悬停项左侧，其次右侧，两侧都放不下才回到默认位置（遮挡）。
+enum class TooltipSide { Left, Right, Overlay };
+
+// 纯决策：natural_width 是整块 tooltip 窗口宽（内容 + 内边距/边框）。
+inline TooltipSide ChooseTooltipSide(float left_space, float right_space,
+                                     float natural_width,
+                                     float min_box_width) {
+  if (natural_width <= left_space) {
+    return TooltipSide::Left;
+  }
+  if (natural_width <= right_space) {
+    return TooltipSide::Right;
+  }
+  // 两侧都放不下自然宽度：较大一侧只要还能容纳最小内容宽就收缩过去。
+  const float larger = left_space > right_space ? left_space : right_space;
+  if (larger >= min_box_width) {
+    return left_space > right_space ? TooltipSide::Left : TooltipSide::Right;
+  }
+  return TooltipSide::Overlay;
+}
+
+// 最终内容换行宽：左/右取该侧可用宽减窗口 chrome；遮挡时用请求宽。
+inline float TooltipWrapWidth(TooltipSide side, float left_space,
+                              float right_space, float requested_wrap,
+                              float chrome_x) {
+  if (side == TooltipSide::Overlay) {
+    return requested_wrap;
+  }
+  const float available = side == TooltipSide::Left ? left_space : right_space;
+  const float max_content = available - chrome_x;
+  return max_content < requested_wrap ? max_content : requested_wrap;
+}
+
+// 统一 hover tooltip：优先放被悬停项左侧，左侧放不下再右侧，两侧都放不下才默认位置。
+// anchor_min/max 传被悬停项的屏幕矩形；wrap_width_epx 为期望内容宽。
+inline void ShowTooltipAt(std::string_view text, float wrap_width_epx,
+                          const ImVec2& anchor_min,
+                          const ImVec2& anchor_max) {
   if (text.empty()) {
     return;
   }
+  const ImGuiStyle& style = ImGui::GetStyle();
+  const ImGuiViewport* const viewport = ImGui::GetWindowViewport();
+  const float scale = UiScale();
+  const float requested_wrap = wrap_width_epx * scale;
+  const float chrome_x = style.WindowPadding.x * kFramePaddingSideCount +
+                         style.WindowBorderSize * kFramePaddingSideCount;
+  const float chrome_y = style.WindowPadding.y * kFramePaddingSideCount +
+                         style.WindowBorderSize * kFramePaddingSideCount;
+  const float gap = style.ItemSpacing.x;
+
+  const ImVec2 text_size = ImGui::CalcTextSize(
+      text.data(), text.data() + text.size(), false, requested_wrap);
+  const float viewport_left = viewport->WorkPos.x;
+  const float viewport_right = viewport->WorkPos.x + viewport->WorkSize.x;
+  const float viewport_top = viewport->WorkPos.y;
+  const float viewport_bottom = viewport->WorkPos.y + viewport->WorkSize.y;
+  const float left_space = anchor_min.x - gap - viewport_left;
+  const float right_space = viewport_right - (anchor_max.x + gap);
+  const float min_box_width = kTooltipMinContentWidthEpx * scale + chrome_x;
+
+  const TooltipSide side = ChooseTooltipSide(left_space, right_space,
+                                             text_size.x + chrome_x,
+                                             min_box_width);
+  const float wrap = TooltipWrapWidth(side, left_space, right_space,
+                                      requested_wrap, chrome_x);
+  // 收缩时按最终换行宽重算高度，纵向 clamp 才准。
+  const ImVec2 final_text =
+      side == TooltipSide::Overlay
+          ? text_size
+          : ImGui::CalcTextSize(text.data(), text.data() + text.size(), false,
+                                wrap);
+  const float box_height = final_text.y + chrome_y;
+  const float clamped_y =
+      (std::max)(viewport_top,
+                 (std::min)(anchor_min.y, viewport_bottom - box_height));
+
+  if (side == TooltipSide::Left) {
+    ImGui::SetNextWindowPos(ImVec2(anchor_min.x - gap, clamped_y),
+                            ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+  } else if (side == TooltipSide::Right) {
+    ImGui::SetNextWindowPos(ImVec2(anchor_max.x + gap, clamped_y),
+                            ImGuiCond_Always, ImVec2(0.0f, 0.0f));
+  }
   ImGui::BeginTooltip();
-  ImGui::PushTextWrapPos(wrap_width_epx * UiScale());
+  ImGui::PushTextWrapPos(wrap);
   ImGui::TextUnformatted(text.data(), text.data() + text.size());
+  ImGui::PopTextWrapPos();
+  ImGui::EndTooltip();
+}
+
+// 便捷版：锚到当前最后一项（调用方通常刚判断过悬停）。
+inline void ShowItemTooltip(std::string_view text, float wrap_width_epx) {
+  ShowTooltipAt(text, wrap_width_epx, ImGui::GetItemRectMin(),
+                ImGui::GetItemRectMax());
+}
+
+// 右侧浮动预览：标题 + 元信息 + 正文。右侧放不下翻左，两侧都不足时贴较大侧并 clamp。
+// anchor_min/max 是被悬停行的屏幕矩形；view_min/max 是列表/弹窗/侧栏的屏幕矩形。
+inline void ShowHoverPreview(std::string_view title, std::string_view meta,
+                             std::string_view body, const ImVec2& anchor_min,
+                             const ImVec2& anchor_max, const ImVec2& view_min,
+                             const ImVec2& view_max) {
+  // 没有说明正文就不弹，和空 tooltip 一致。
+  if (body.empty()) {
+    return;
+  }
+  const ImGuiStyle& style = ImGui::GetStyle();
+  const ImGuiViewport* const viewport = ImGui::GetWindowViewport();
+  const theme_detail::ThemeTokens& tokens = theme_detail::CurrentTokens();
+  const float scale = UiScale();
+  const float gap = style.ItemSpacing.x;
+  const float wrap_width = kDescriptionTooltipWrapWidthEpx * scale;
+  const float box_width =
+      wrap_width + style.WindowPadding.x * kFramePaddingSideCount;
+  const float chrome_y =
+      style.WindowPadding.y * kFramePaddingSideCount;
+  const float viewport_left = viewport->WorkPos.x;
+  const float viewport_right = viewport->WorkPos.x + viewport->WorkSize.x;
+  const float viewport_top = viewport->WorkPos.y;
+  const float viewport_bottom = viewport->WorkPos.y + viewport->WorkSize.y;
+  const float max_height =
+      viewport->WorkSize.y * kHoverPreviewMaxHeightRatio;
+  const float right_space = viewport_right - (view_max.x + gap);
+  const float left_space = view_min.x - gap - viewport_left;
+
+  // 右侧优先；右侧放不下再左侧；两侧都不足时贴较大侧并 clamp。
+  float x = 0.0f;
+  float pivot_x = 0.0f;
+  if (right_space >= box_width) {
+    x = view_max.x + gap;
+    pivot_x = 0.0f;
+  } else if (left_space >= box_width) {
+    x = view_min.x - gap;
+    pivot_x = 1.0f;
+  } else {
+    float left = right_space >= left_space ? view_max.x + gap
+                                           : view_min.x - gap - box_width;
+    left = (std::max)(
+        viewport_left,
+        (std::min)(left, viewport_right - box_width));
+    x = left;
+    pivot_x = 0.0f;
+  }
+
+  // 粗略高度用于纵向 clamp；窗口最终仍按内容自动调整。
+  const float title_height =
+      title.empty() ? 0.0f
+                    : ImGui::GetTextLineHeight() * kHoverPreviewTitleScale;
+  const float meta_height =
+      meta.empty() ? 0.0f : ImGui::GetTextLineHeight();
+  const ImVec2 body_size =
+      body.empty()
+          ? ImVec2(0.0f, 0.0f)
+          : ImGui::CalcTextSize(body.data(), body.data() + body.size(), false,
+                                wrap_width);
+  const float content_height =
+      title_height +
+      (meta.empty() ? 0.0f : kHoverPreviewMetaGapEpx * scale) + meta_height +
+      (body.empty() ? 0.0f : kHoverPreviewBodyGapEpx * scale) + body_size.y;
+  const float box_height = (std::min)(content_height + chrome_y, max_height);
+  const float y =
+      (std::max)(viewport_top,
+                 (std::min)(anchor_min.y, viewport_bottom - box_height));
+
+  ImGui::SetNextWindowPos(ImVec2(x, y), ImGuiCond_Always,
+                          ImVec2(pivot_x, 0.0f));
+  ImGui::SetNextWindowSizeConstraints(ImVec2(box_width, 0.0f),
+                                      ImVec2(box_width, max_height));
+  ImGui::BeginTooltip();
+  ImGui::PushTextWrapPos(wrap_width);
+  if (!title.empty()) {
+    const std::string title_text(title);
+    ImGui::PushFont(
+        nullptr, ImGui::GetStyle().FontSizeBase * kHoverPreviewTitleScale);
+    ImGui::PushStyleColor(ImGuiCol_Text,
+                          ToImVec4(tokens.sidebar_title_foreground));
+    ImGui::TextWrapped("%s", title_text.c_str());
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+  }
+  if (!meta.empty()) {
+    const std::string meta_text(meta);
+    ImGui::Dummy(ImVec2(0.0f, kHoverPreviewMetaGapEpx * scale));
+    ImGui::PushStyleColor(ImGuiCol_Text,
+                          ToImVec4(tokens.description_foreground));
+    ImGui::TextWrapped("%s", meta_text.c_str());
+    ImGui::PopStyleColor();
+  }
+  if (!body.empty()) {
+    const std::string body_text(body);
+    ImGui::Dummy(ImVec2(0.0f, kHoverPreviewBodyGapEpx * scale));
+    ImGui::TextWrapped("%s", body_text.c_str());
+  }
   ImGui::PopTextWrapPos();
   ImGui::EndTooltip();
 }
@@ -111,7 +301,7 @@ inline bool TextAction(const char* label, const WidgetMetrics& metrics,
   ImGui::PopStyleColor(3);
   // 固定宽度会截断文字，悬停补完整内容。
   if (tooltip != nullptr && ImGui::IsItemHovered()) {
-    ImGui::SetTooltip("%s", tooltip);
+    ShowItemTooltip(tooltip, kDescriptionTooltipWrapWidthEpx);
   }
   return pressed;
 }

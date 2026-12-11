@@ -154,16 +154,17 @@ static bool DrawPortTypeSelector(const tg::Node::Port& port,
   return changed;
 }
 
-// 把 tooltip 锚到被悬停项的屏幕矩形上方；item_min/max 传屏幕坐标。
+// 引脚类型 chip 专用：锚在引脚上方/下方，避开节点。普通 hover tooltip 走 ShowItemTooltip。
+// item_min/max 传屏幕坐标。
 static void ShowAnchoredTextTooltip(const char* text, const ImVec2& item_min,
                                     const ImVec2& item_max, float ui_scale,
                                     const ImVec4& text_color) {
   const ImGuiStyle& style = ImGui::GetStyle();
   const float gap = kTypeChipGapEpx * ui_scale;
   const float chip_height = ImGui::GetTextLineHeight() +
-                            style.WindowPadding.y * 2.0f +
-                            style.WindowBorderSize * 2.0f;
-  const float viewport_top = ImGui::GetMainViewport()->WorkPos.y;
+                            style.WindowPadding.y * kFramePaddingSideCount +
+                            style.WindowBorderSize * kFramePaddingSideCount;
+  const float viewport_top = ImGui::GetWindowViewport()->WorkPos.y;
   // 用零枢轴直接给左上角，首帧就落在目标位置，不会先闪到默认坐标。
   if (item_min.y - gap - chip_height >= viewport_top) {
     ImGui::SetNextWindowPos(ImVec2(item_min.x, item_min.y - gap - chip_height),

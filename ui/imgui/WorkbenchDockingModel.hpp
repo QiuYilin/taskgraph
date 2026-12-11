@@ -17,12 +17,11 @@
 inline constexpr const char* kMainDockSpaceName = "MainDockSpace";
 inline constexpr const char* kPrimarySidebarDockSpaceName = "PrimarySideBarSpace";
 inline constexpr const char* kPropertiesDockSpaceName = "PropertiesSpace";
+inline constexpr const char* kDescriptionDockSpaceName = "DescriptionSpace";
 inline constexpr const char* kPanelDockSpaceName = "PanelSpace";
 inline constexpr const char* kProjectWindowLabel = "Nodes###Project";
 inline constexpr const char* kCanvasWindowLabel = "Canvas";
 inline constexpr const char* kPropertiesWindowLabel = "Properties";
-inline constexpr const char* kNodeDescriptionWindowLabel =
-    "Description###NodeDescription";
 
 // 重建后等待布局落定的帧数；之前不检查窗口是否被拖成浮动。
 inline constexpr int kDockLayoutSettleFrameCount = 4;
@@ -38,6 +37,7 @@ struct WorkbenchDockingState {
   MaximizedView maximized = MaximizedView::None;
   float primary_ratio = 0.0f;
   float secondary_ratio = 0.0f;
+  float description_ratio = 0.0f;
   float panel_ratio = 0.0f;
   float work_width = 0.0f;
   float dock_width = 0.0f;
@@ -76,23 +76,21 @@ inline std::vector<const PanelView*> SortedPanels(
 
 }  // namespace workbench_docking_detail
 
-// 最大化/还原叠层挂在当前可见的辅助侧栏页签上；Properties 关闭后由 Description 接管。
-inline std::string SecondarySideBarActionWindow(bool properties_visible,
-                                                bool description_visible) {
-  if (properties_visible) {
-    return tg::ui::PropertiesWindowName();
-  }
-  if (description_visible) {
-    return tg::ui::NodeDescriptionWindowName();
-  }
-  return {};
-}
-
 // 按当前状态劈停靠格。最大化时不劈，目标视图直接占满 MainDockSpace。
 inline std::vector<HelloImGui::DockingSplit> MakeWorkbenchDockingSplits(
     const WorkbenchDockingState& state) {
   std::vector<HelloImGui::DockingSplit> splits;
   if (state.maximized != MaximizedView::None) {
+    // 最大化整块辅助侧栏时保留上下分栏：Properties 在 Main，Description 在下。
+    if (state.maximized == MaximizedView::Properties &&
+        state.secondary_visible && state.properties_visible &&
+        state.description_visible) {
+      const float ratio = workbench_docking_detail::ResolveSplitRatio(
+          state.description_ratio, DescriptionPaneHeightRatio());
+      splits.emplace_back(kMainDockSpaceName, kDescriptionDockSpaceName,
+                          ImGuiDir_Down, ratio,
+                          ImGuiDockNodeFlags_NoWindowMenuButton);
+    }
     return splits;
   }
   // 每步都从 MainDockSpace 劈；Hello ImGui 会把该名字更新为剩下的区域。
@@ -112,6 +110,15 @@ inline std::vector<HelloImGui::DockingSplit> MakeWorkbenchDockingSplits(
     splits.emplace_back(kMainDockSpaceName, kPropertiesDockSpaceName,
                         ImGuiDir_Right, ratio,
                         ImGuiDockNodeFlags_NoWindowMenuButton);
+    // 两块都可见时把辅助侧栏再上下劈开：Properties 上、Description 下。
+    if (state.properties_visible && state.description_visible) {
+      const float description_ratio =
+          workbench_docking_detail::ResolveSplitRatio(
+              state.description_ratio, DescriptionPaneHeightRatio());
+      splits.emplace_back(kPropertiesDockSpaceName, kDescriptionDockSpaceName,
+                          ImGuiDir_Down, description_ratio,
+                          ImGuiDockNodeFlags_NoWindowMenuButton);
+    }
   }
   if (state.panel_visible) {
     const float ratio = workbench_docking_detail::ResolveSplitRatio(
@@ -129,14 +136,19 @@ inline std::vector<WorkbenchDockableSpec> MakeWorkbenchDockableSpecs(
   std::vector<WorkbenchDockableSpec> specs;
   // 最大化：只留目标视图，其它窗口不进列表。
   if (state.maximized == MaximizedView::Properties) {
-    // 两个页签各自可关闭；最大化区域只留可见页签。
-    if (state.properties_visible) {
-      specs.push_back(WorkbenchDockableSpec{tg::ui::PropertiesWindowName(),
-                                            kMainDockSpaceName, ""});
-    }
-    if (state.description_visible) {
-      specs.push_back(WorkbenchDockableSpec{tg::ui::NodeDescriptionWindowName(),
-                                            kMainDockSpaceName, ""});
+    // 辅助侧栏两块；最大化时一起占满主区域，保留上下分栏。
+    if (state.secondary_visible) {
+      const bool both =
+          state.properties_visible && state.description_visible;
+      if (state.properties_visible) {
+        specs.push_back(WorkbenchDockableSpec{tg::ui::PropertiesWindowName(),
+                                              kMainDockSpaceName, ""});
+      }
+      if (state.description_visible) {
+        specs.push_back(WorkbenchDockableSpec{
+            tg::ui::NodeDescriptionWindowName(),
+            both ? kDescriptionDockSpaceName : kMainDockSpaceName, ""});
+      }
     }
     return specs;
   }
@@ -156,13 +168,15 @@ inline std::vector<WorkbenchDockableSpec> MakeWorkbenchDockableSpecs(
   specs.push_back(
       WorkbenchDockableSpec{tg::ui::CanvasWindowName(), kMainDockSpaceName, ""});
   if (state.secondary_visible) {
+    const bool both = state.properties_visible && state.description_visible;
     if (state.properties_visible) {
       specs.push_back(WorkbenchDockableSpec{tg::ui::PropertiesWindowName(),
                                             kPropertiesDockSpaceName, ""});
     }
     if (state.description_visible) {
-      specs.push_back(WorkbenchDockableSpec{tg::ui::NodeDescriptionWindowName(),
-                                            kPropertiesDockSpaceName, ""});
+      specs.push_back(WorkbenchDockableSpec{
+          tg::ui::NodeDescriptionWindowName(),
+          both ? kDescriptionDockSpaceName : kPropertiesDockSpaceName, ""});
     }
   }
   if (state.panel_visible) {

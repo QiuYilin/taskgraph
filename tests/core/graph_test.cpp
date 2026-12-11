@@ -307,6 +307,54 @@ class PathNode : public tg::Node {
   tg::Prop<std::string> file_path;
 };
 
+// 带双语说明的原生属性 + 输入端口，用来验证说明如何流到输入槽属性行。
+class PropertyDescriptionNode : public tg::Node {
+ public:
+  static constexpr const char* kPropertyName = "gain";
+
+  PropertyDescriptionNode() {
+    tg::PropertyHints hints;
+    hints.text.description_en = "Gain applied per frame.";
+    hints.text.description_zh = "每帧应用的增益。";
+    addProperty(kPropertyName, 0, hints);
+  }
+
+  unsigned int nFixedPorts(tg::PortType port_type) const override {
+    constexpr unsigned int kInputCount = 1;
+    return port_type == tg::PortType::In ? kInputCount : 0;
+  }
+
+  tg::NodeDataType fixedDataType(tg::PortType port_type,
+                                 unsigned int) const override {
+    return port_type == tg::PortType::In ? TestIntData{}.type()
+                                         : tg::NodeDataType{};
+  }
+
+  const char* fixedPortId(tg::PortType port_type,
+                          unsigned int) const override {
+    return port_type == tg::PortType::In ? "value" : "";
+  }
+
+  const char* fixedPortCaption(tg::PortType port_type,
+                               unsigned int index) const override {
+    return fixedPortId(port_type, index);
+  }
+
+  tg::PropertyText fixedPortDescription(tg::PortType port_type,
+                                        unsigned int index) const override {
+    if (port_type == tg::PortType::In && index == 0) {
+      return tg::PropertyText{"Value fed into the node.", "送入节点的值。"};
+    }
+    return {};
+  }
+
+  void onSetInPortData(unsigned int, std::shared_ptr<tg::NodeData>) override {}
+
+  std::shared_ptr<tg::NodeData> getOutPortData(unsigned int) override {
+    return nullptr;
+  }
+};
+
 // 一 run 就抛 NodeError 的源节点，用来验证异常从 taskflow 传到调用方。
 class ThrowingNode : public tg::Node {
  public:
@@ -1554,6 +1602,23 @@ TEST(NodeProp, DeclaresAndAssigns) {
   EXPECT_EQ(node->file_path.get(), kScenePath);
   EXPECT_EQ(std::get<std::string>(node->getProperties()[0]->value), kScenePath)
       << "get() 应与属性表那份值一致";
+}
+
+TEST(NodeProperties, DescriptionsKeepDeclaredText) {
+  auto node = std::make_shared<PropertyDescriptionNode>();
+  const auto properties = node->getEditableProperties();
+  ASSERT_EQ(properties.size(), 2u) << "native property + input slot";
+
+  const auto& native = properties[0];
+  EXPECT_EQ(native->name, PropertyDescriptionNode::kPropertyName);
+  EXPECT_EQ(native->hints.text.description_en, "Gain applied per frame.");
+  EXPECT_EQ(native->hints.text.description_zh, "每帧应用的增益。");
+
+  const auto& input = properties[1];
+  EXPECT_NE(input->bound_input_index, tg::Node::kNativePropertyInputIndex);
+  EXPECT_EQ(input->hints.text.description_en, "Value fed into the node.")
+      << "fixedPortDescription 应写入输入槽属性";
+  EXPECT_EQ(input->hints.text.description_zh, "送入节点的值。");
 }
 
 namespace {

@@ -121,6 +121,13 @@ class UndoTarget {
     return false;
   }
 
+  /** \brief 写一张图的用户备注；工程级命令用，默认不支持。 */
+  virtual bool SetGraphRemark(const std::string& graph, std::string remark) {
+    (void)graph;
+    (void)remark;
+    return false;
+  }
+
   /** \brief 按快照加回一个图级变量；默认不支持，前端按需覆写。 */
   virtual bool AddVariable(const VariableSnapshot& snapshot) {
     (void)snapshot;
@@ -532,6 +539,29 @@ class RenameGraphCommand : public Command {
  private:
   std::string _from;
   std::string _to;
+};
+
+/** \brief 改一张图的用户备注。 */
+class SetGraphRemarkCommand : public Command {
+ public:
+  SetGraphRemarkCommand(std::string graph, std::string before,
+                        std::string after)
+      : _graph(std::move(graph)),
+        _before(std::move(before)),
+        _after(std::move(after)) {}
+
+  bool Apply(UndoTarget& target) override {
+    return target.SetGraphRemark(_graph, _after);
+  }
+  bool Revert(UndoTarget& target) override {
+    return target.SetGraphRemark(_graph, _before);
+  }
+  const char* Label() const override { return "Edit Note"; }
+
+ private:
+  std::string _graph;
+  std::string _before;
+  std::string _after;
 };
 
 /** \brief 新增图级变量；撤销即删。 */

@@ -60,4 +60,18 @@ inline std::string_view NodeDescriptionText(
   return overrides.Resolve(kind.type_id, NodeDescriptionText(kind));
 }
 
+// 属性说明：Chinese 优先中文，空则英文；English 相反。都空时返回空。
+inline std::string_view PropertyDescriptionText(const tg::PropertyHints& hints) {
+  if (CurrentLanguage() == Language::Chinese) {
+    if (!hints.text.description_zh.empty()) {
+      return hints.text.description_zh;
+    }
+    return hints.text.description_en;
+  }
+  if (!hints.text.description_en.empty()) {
+    return hints.text.description_en;
+  }
+  return hints.text.description_zh;
+}
+
 }  // namespace tg::ui

@@ -133,7 +133,12 @@ class ForLoopNode : public Node {
   ForLoopNode()
       : then_out{this, kThenBranch}, else_out{this, kElseBranch} {
     setTypeId(kTypeId);
-    _iterations = addProperty(kIterationsProperty, kDefaultIterations);
+    PropertyHints iteration_hints;
+    iteration_hints.text.description_en =
+        "Number of loop body iterations.";
+    iteration_hints.text.description_zh = "循环体执行的次数。";
+    _iterations =
+        addProperty(kIterationsProperty, kDefaultIterations, iteration_hints);
   }
 
   unsigned int nFixedPorts(PortType) const override { return 0; }
@@ -352,12 +357,18 @@ class Compare : public Node {
     threshold_hints.max = detail::kCompareThresholdMax;
     threshold_hints.step = detail::kCompareThresholdStep;
     threshold_hints.decimals = detail::kCompareThresholdDecimals;
+    threshold_hints.text.description_en =
+        "Value the input integer is compared against.";
+    threshold_hints.text.description_zh = "整数输入参与比较的阈值。";
     _threshold = addProperty(kThresholdProperty, 0.0, threshold_hints);
 
     PropertyHints operator_hints;
     operator_hints.editor = PropertyEditor::Enum;
     operator_hints.choices = {"<", "<=", "==", "!=", ">=", ">"};
     operator_hints.choice_ids = {"lt", "le", "eq", "ne", "ge", "gt"};
+    operator_hints.text.description_en =
+        "Comparison operator applied to the input and threshold.";
+    operator_hints.text.description_zh = "输入与阈值之间的比较运算符。";
     _compare_op = addProperty(kOperatorProperty, kOpEqual, operator_hints);
   }
 

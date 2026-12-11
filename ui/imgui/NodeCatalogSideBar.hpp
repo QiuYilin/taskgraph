@@ -50,11 +50,22 @@ inline void Ui::ShowNodeCatalogSideBar() {
   const float ui_scale = UiScale();
   const auto& types = _controller.nodeTypes();
 
-  // 悬停说明统一用原生 tooltip，空说明不弹。
+  // 悬停说明走右侧浮动预览；空说明不弹。
   const auto show_description_tooltip = [this](const tg::NodeTypeInfo& kind) {
-    ShowDescriptionTooltip(
-        tg::ui::NodeDescriptionText(kind, _type_descriptions),
-        kDescriptionTooltipWrapWidthEpx);
+    std::string meta = kind.type_id;
+    const std::string_view category = tg::ui::NodeCategoryLabel(kind);
+    // 空分类是默认组，不拼进元信息行。
+    if (!category.empty()) {
+      meta += " · ";
+      meta += tg::ui::Tr(category);
+    }
+    const ImVec2 view_min = ImGui::GetWindowPos();
+    const ImVec2 view_size = ImGui::GetWindowSize();
+    const ImVec2 view_max(view_min.x + view_size.x, view_min.y + view_size.y);
+    ShowHoverPreview(kind.caption, meta,
+                     tg::ui::NodeDescriptionText(kind, _type_descriptions),
+                     ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), view_min,
+                     view_max);
   };
   const auto selected_folder = [this]() {
     return SelectedCatalogFolder(_catalog, _catalog_focus);
@@ -369,8 +380,8 @@ inline void Ui::ShowNodeCatalogSideBar() {
             if (text_is_blank(_catalog_rename_buffer)) {
               _catalog_rename_focus = true;
             } else if (!commit_rename() && (item_hovered || item_focused)) {
-              ImGui::SetTooltip(
-                  "%s", tg::ui::Tr("Name already exists in this category"));
+              ShowItemTooltip(tg::ui::Tr("Name already exists in this category"),
+                              kDescriptionTooltipWrapWidthEpx);
             }
           } else if (ImGui::IsItemDeactivatedAfterEdit()) {
             if (!commit_rename()) {

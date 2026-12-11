@@ -14,7 +14,7 @@
 
 - **数据流** — 节点带类型，输入单赋值，数据边无环；属性 hint 与端口/属性切换。
 - **控制流** — Start、分支、循环、谓词，忠实 lower 到 taskflow 原生实现。
-- **工程** — 图级变量、节点备注、控制边强度。
+- **工程** — 图级变量、节点与图备注、控制边强度。
 - **工作台** — ImGui（Hello ImGui，English / 中文）与 Qt 子集，都能编辑控制边。
 - **安装** — `find_package(taskgraph COMPONENTS Core Ui)`，平铺 `Ui` 头目录，CI 安装消费。
 
@@ -152,7 +152,7 @@ int main() {
 
 ### ImGui 版
 
-默认后端：基于 Hello ImGui 的停靠工作台（活动栏、Explorer/Search、Node Catalog、Description、Properties、Output、Monitor、Variables、Dark/Light、English / 中文），画布用 imgui-node-editor。依赖轻量且为宽松许可证（MIT/zlib/OFL）。画布连线走向受 `imgui-node-editor` 限制，等该库更新到 0.10 后再调整。
+默认后端：基于 Hello ImGui 的停靠工作台（活动栏、Explorer/Search、Node Catalog、Properties + Description 上下两块、Output、Monitor、Variables、Dark/Light、English / 中文），画布用 imgui-node-editor。依赖轻量且为宽松许可证（MIT/zlib/OFL）。画布连线走向受 `imgui-node-editor` 限制，等该库更新到 0.10 后再调整。
 
 ```
 #include "taskgraph/taskgraph.hpp"

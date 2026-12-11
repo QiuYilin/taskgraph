@@ -39,6 +39,11 @@ TEST(I18n, ChineseHitsBuiltinTable) {
   EXPECT_EQ(tg::ui::Tr("File"), std::string("文件"));
   EXPECT_EQ(tg::ui::Tr("Output"), std::string("输出"));
   EXPECT_EQ(tg::ui::Tr("Description"), std::string("说明"));
+  EXPECT_EQ(tg::ui::Tr("Note"), std::string("备注"));
+  EXPECT_EQ(tg::ui::Tr("node"), std::string("个节点"));
+  EXPECT_EQ(tg::ui::Tr("nodes"), std::string("个节点"));
+  EXPECT_EQ(tg::ui::Tr("Select a node or graph to inspect."),
+            std::string("选择一个节点或图以查看属性和说明。"));
 }
 
 TEST(I18n, UnknownKeyFallsBackToEnglish) {

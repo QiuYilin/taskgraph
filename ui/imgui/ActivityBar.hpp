@@ -97,7 +97,7 @@ inline void DrawActivityBar(const ActivityBarContext& context) {
       // 悬停显示活动栏项说明。
       if (hovered && !item.tooltip.empty()) {
         const std::string tooltip = tg::ui::Tr(item.tooltip);
-        ImGui::SetTooltip("%s", tooltip.c_str());
+        ShowItemTooltip(tooltip, kDescriptionTooltipWrapWidthEpx);
       }
       // 点击执行注册的命令；点已经是当前项的图标则收起/展开主侧栏。
       if (clicked && !item.command.empty() && context.execute) {

@@ -330,7 +330,7 @@ struct WorkbenchParts {
   // View 菜单控制的各区域可见性，默认全开。
   bool primary_sidebar_visible = true;
   bool secondary_sidebar_visible = true;
-  // 辅助侧栏里的两个页签各自开关；两个都关闭时侧栏整体隐藏。
+  // 辅助侧栏上下两块：Properties 在上、Description 在下；关掉一个另一个仍在。
   bool properties_visible = true;
   bool description_visible = true;
   bool panel_visible = true;
@@ -414,6 +414,9 @@ inline constexpr int kPrimarySidebarColumnCount = 2;
 inline constexpr int kSecondarySidebarColumnCount = 2;
 inline constexpr int kOutputPaneShare = 1;
 inline constexpr int kEditorPaneShare = 3;
+// 辅助侧栏上下分栏：Properties 6 / Description 4，默认 Description 占 40%。
+inline constexpr int kPropertiesPaneShare = 6;
+inline constexpr int kDescriptionPaneShare = 4;
 // 与原先停靠重建时的钳位相同，避免某一列被拖没或占满。
 inline constexpr float kMinDockSplitRatio = 0.05f;
 inline constexpr float kMaxDockSplitRatio = 0.9f;
@@ -439,6 +442,12 @@ inline float SecondarySidebarWidthRatio() {
 inline float OutputPaneHeightRatio() {
   return static_cast<float>(kOutputPaneShare) /
          static_cast<float>(kOutputPaneShare + kEditorPaneShare);
+}
+
+// Description 占辅助侧栏的高度比例（默认 40%）。
+inline float DescriptionPaneHeightRatio() {
+  return static_cast<float>(kDescriptionPaneShare) /
+         static_cast<float>(kPropertiesPaneShare + kDescriptionPaneShare);
 }
 
 inline float ClampDockSplitRatio(float ratio) {

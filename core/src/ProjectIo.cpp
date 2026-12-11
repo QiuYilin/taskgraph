@@ -290,6 +290,10 @@ json SerializeGraph(const Graph& graph, const std::filesystem::path& root,
                     const NodePoseGetter& pose_getter) {
   json graph_json;
   graph_json[kJsonKeyName] = graph.getName();
+  // 图备注属于用户数据；空备注不落盘，和节点备注一致。
+  if (!graph.remark().empty()) {
+    graph_json[kJsonKeyRemark] = graph.remark();
+  }
 
   // 变量表只写类型 id 与初值字符串；具体类型由应用在打开时按 id 解析。
   json variables = json::array();
@@ -741,6 +745,12 @@ bool ProjectIo::load(Controller& controller, const std::filesystem::path& root,
         graph_input >> graph_json;
         auto graph = std::make_shared<Graph>(
             graph_json.value(kJsonKeyName, std::string("Graph")));
+        // 旧工程没有图备注，按空备注载入。
+        if (graph_json.contains(kJsonKeyRemark) &&
+            graph_json.at(kJsonKeyRemark).is_string()) {
+          graph->setRemark(
+              graph_json.at(kJsonKeyRemark).get<std::string>());
+        }
         // 先建变量表：节点端口类型与 variable 属性都按它解析。
         LoadGraphVariables(*graph, graph_json, controller);
 

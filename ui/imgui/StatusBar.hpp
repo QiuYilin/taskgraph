@@ -93,7 +93,7 @@ inline void Ui::ShowStatusBar(
         ImGui::TextDisabled("%s", tg::ui::Tr("Run failed"));
         // 悬停显示完整校验/运行错误。
         if (ImGui::IsItemHovered()) {
-          ImGui::SetTooltip("%s", last_error->c_str());
+          ShowItemTooltip(*last_error, kDescriptionTooltipWrapWidthEpx);
         }
       } else if (const std::optional<double> last_run =
                      graphs[_focus.selected_graph_index()]

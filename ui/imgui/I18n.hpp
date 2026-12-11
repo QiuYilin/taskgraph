@@ -132,14 +132,14 @@ inline std::map<std::string, std::string, std::less<>>& ChineseTable() {
 
       // 画布与节点菜单。
       {"Description", "说明"},
-      {"Select a node to see its description.", "选择一个节点以查看说明。"},
+      {"Select a node or graph to inspect.",
+       "选择一个节点或图以查看属性和说明。"},
       {"No description available", "暂无说明"},
       {"Unknown node kind", "未知节点种类"},
       {"Open Documentation", "打开文档"},
       {"Edit Description", "编辑说明"},
       {"Reset to Default", "恢复默认"},
       {"Note", "备注"},
-      {"NOTE", "备注"},
       {"No note", "无备注"},
       {"Convert to Property", "转换为属性"},
       {"Convert to Port", "转换为端口"},
@@ -170,6 +170,10 @@ inline std::map<std::string, std::string, std::less<>>& ChineseTable() {
       {"enum", "枚举"},
       {"file", "文件"},
       {"directory", "目录"},
+      {"No editable properties.", "无可编辑属性。"},
+      // 图信息块的「Graph · 1 node / N nodes」后缀。中文都是「个节点」。
+      {"node", "个节点"},
+      {"nodes", "个节点"},
 
       // Output 工具栏、表头与日志标签。
       {"Detail", "细节"},

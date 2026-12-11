@@ -61,6 +61,15 @@ const char* IntNode::fixedPortCaption(PortType port_type,
   return fixedPortId(port_type, index);
 }
 
+tg::PropertyText IntNode::fixedPortDescription(PortType port_type,
+                                               unsigned int index) const {
+  if (port_type == PortType::In && index == kValueIndex) {
+    return tg::PropertyText{"Constant integer emitted by this node.",
+                            "本节点输出的常量整数。"};
+  }
+  return {};
+}
+
 void IntNode::compute() {
   TG_LOG_DEBUG(tg::LogCategory::App, "[{}]computing ...", "IntNode");
   const auto value_property = inputProperty(kValueIndex);

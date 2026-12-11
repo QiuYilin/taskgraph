@@ -377,9 +377,10 @@ struct NodeClipboard {
   bool empty() const { return nodes.empty(); }
 };
 
-// 图剪贴板：一整张图（图名 + 全部节点/边/坐标）。粘贴目标是一张新图。
+// 图剪贴板：一整张图（图名 + 备注 + 全部节点/边/坐标）。粘贴目标是一张新图。
 struct GraphClipboard {
   std::string name;
+  std::string remark;
   NodeClipboard content;
   bool valid = false;   // 是否真捕获过一张图；空图也是有效图。
   bool was_cut = false; // 剪切（真）还是复制（假）：剪切粘贴复用原名，复制粘贴加 _copy。

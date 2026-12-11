@@ -68,6 +68,17 @@ const char* AddNode::fixedPortCaption(PortType port_type,
   return fixedPortId(port_type, index);
 }
 
+tg::PropertyText AddNode::fixedPortDescription(PortType port_type,
+                                               unsigned int index) const {
+  if (port_type == PortType::In && index == kInLhsIndex) {
+    return tg::PropertyText{"Left-hand integer operand.", "左侧整数操作数。"};
+  }
+  if (port_type == PortType::In && index == kInRhsIndex) {
+    return tg::PropertyText{"Right-hand integer operand.", "右侧整数操作数。"};
+  }
+  return {};
+}
+
 void AddNode::compute() {
   TG_LOG_DEBUG(tg::LogCategory::App, "[{}]computing ...", "AddNode");
   const auto resolve_int = [this](unsigned int index,

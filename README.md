@@ -14,7 +14,7 @@ Data edges only carry values. Control edges drive execution through taskflow's o
 
 - **Data flow** — typed nodes, single-assignment inputs, acyclic data edges, properties with hints, port/property switching.
 - **Control flow** — Start, branch, loops and predicates, lowered faithfully to native taskflow.
-- **Projects** — graph variables, node notes, control-edge strengths.
+- **Projects** — graph variables, node and graph notes, control-edge strengths.
 - **Workbenches** — ImGui on Hello ImGui with English/中文, and a Qt subset; both edit control edges.
 - **Packaging** — `find_package(taskgraph COMPONENTS Core Ui)` with flat `Ui` headers and an install consumer in CI.
 
@@ -152,7 +152,7 @@ Register kinds and open a project on core, then wrap with `Ui` and call `Run()`.
 
 ### ImGui build
 
-Default backend: a docking workbench on Hello ImGui (activity bar, Explorer/Search, Node Catalog, Description, Properties, Output, Monitor, Variables, Dark/Light, English/中文) with an imgui-node-editor canvas. Dependencies are lightweight and permissively licensed (MIT/zlib/OFL). Canvas wire routing is constrained by `imgui-node-editor` and will be revisited when that library reaches 0.10.
+Default backend: a docking workbench on Hello ImGui (activity bar, Explorer/Search, Node Catalog, Properties + Description panes, Output, Monitor, Variables, Dark/Light, English/中文) with an imgui-node-editor canvas. Dependencies are lightweight and permissively licensed (MIT/zlib/OFL). Canvas wire routing is constrained by `imgui-node-editor` and will be revisited when that library reaches 0.10.
 
 ```
 #include "taskgraph/taskgraph.hpp"

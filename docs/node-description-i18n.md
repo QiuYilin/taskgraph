@@ -11,8 +11,8 @@
 | 字段 | 用途 | 为空时 |
 | --- | --- | --- |
 | `category_zh` | 中文分类显示名 | 回退到 `category` |
-| `description_en` | 英文界面的 Quick Pick 与 Description 页签 | 回退到 `description_zh` |
-| `description_zh` | 中文界面的 Quick Pick 与 Description 页签 | 回退到 `description_en` |
+| `description_en` | 英文界面的 Quick Pick 与 Properties 页签的 Description 节 | 回退到 `description_zh` |
+| `description_zh` | 中文界面的 Quick Pick 与 Properties 页签的 Description 节 | 回退到 `description_en` |
 | `documentation_url` | 完整 URL，可带 `#anchor` | 不显示 **Open Documentation** |
 
 说明文本按当前语言选择：中文界面优先 `description_zh`，英文界面优先 `description_en`；首选为空时使用另一种语言；两种都为空时显示 **No description available**。
@@ -58,11 +58,18 @@ project.registerNodeType(
 
 ## 说明出现在哪里
 
-**Quick Pick**：节点种类列表里悬停某一行时，和 **Available** 一样用原生 tooltip 显示当前语言的说明。过滤同时匹配 caption 和当前语言的分类名；分类标题用当前语言的分类名，没有 `category_zh` 时仍显示 `category`。鼠标离开列表行或关闭 Quick Pick，说明立即消失。说明为空时不弹 tooltip。
+**Quick Pick / Node Catalog**：节点种类列表里悬停某一行时，在列表/弹窗右侧弹**浮动预览**（右侧放不下翻左）：标题是 caption、元信息是 `typeId · 分类`、正文是当前语言说明；不带文档链接。过滤同时匹配 caption 和当前语言的分类名；分类标题用当前语言的分类名，没有 `category_zh` 时仍显示 `category`。鼠标离开列表行或关闭列表即隐藏。说明为空时不弹。
 
-**Description 页签**：辅助侧栏固定有 **Properties**、**Description** 两个页签。Description 跟随当前选中节点，显示该节点种类的 caption、`typeId`、分类、说明；`documentation_url` 非空时多一个 **Open Documentation**，用系统浏览器打开。选中变化只更新内容，不自动切走 Properties；节点右键菜单不再提供 **Show Description**。没有选中节点、或选中的是连线时显示 `Select a node to see its description.`。
+**辅助侧栏的 Description 窗格**：辅助侧栏分上下两块，**Properties** 在上（约 60%）、**Description** 在下（约 40%），默认都显示，View 分别开关。Description 跟随当前选中的节点，显示该节点种类的 caption、`typeId`、分类、说明；`documentation_url` 非空时多一个 **Open Documentation**，用系统浏览器打开。选中图时显示图名大标题 + `Graph · 1 node` / `Graph · N nodes`（中文都是 `图 · N 个节点`），下面跟 **Note**；选中连线时显示无选中提示。选中变化只更新内容，不自动切换窗格；节点右键菜单不再提供 **Show Description**。没有选中任何对象时显示 `Select a node or graph to inspect.`。
 
-选中的节点种类已从注册表移除时，按 `typeId` 查不到说明，页签显示 **Unknown node kind**。
+选中的节点种类已从注册表移除时，按 `typeId` 查不到说明，Description 窗格显示 **Unknown node kind**。
+
+**属性说明**：Properties 属性表里，每个属性行可以有作者声明的双语说明。悬停属性名时弹同一个**右侧浮动预览**（Properties 在屏幕右缘时翻到左侧）：标题是属性名、元信息是类型、正文是当前语言说明；没有说明不弹，值编辑器上不弹。说明跟节点种类说明同一套逻辑，由节点/库作者在代码里写，不进工程存档：
+
+- 原生属性：在 `tg::PropertyHints::text`（`tg::PropertyText`）里写 `description_en` / `description_zh`，随 `addProperty` 一起声明。
+- 输入槽属性：覆盖 `Node::fixedPortDescription(PortType, unsigned int)` 返回 `tg::PropertyText`，`ensureInputBindings()` 会把它写进该输入槽属性的 `hints.text`。
+- 语言选择：中文优先 `description_zh`、空则回退 `description_en`；英文相反；两边都空返回空（`tg::ui::PropertyDescriptionText`）。
+- 不做用户覆盖；节点说明的 My Catalog **Edit Description** 覆盖不扩展到属性。
 
 ## 语言切换与翻译
 

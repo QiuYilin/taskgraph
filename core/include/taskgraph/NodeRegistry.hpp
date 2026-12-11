@@ -14,8 +14,8 @@ namespace tg {
 /** \brief 节点种类的可选展示文本（分类中文名、说明、外链）。 */
 struct NodeTypeText {
   std::string category_zh;        /**< 分类中文显示名；空则回退 category。 */
-  std::string description_en;     /**< Quick Pick / Description 页签英文。 */
-  std::string description_zh;     /**< Quick Pick / Description 页签中文。 */
+  std::string description_en;     /**< Quick Pick / Description 节英文。 */
+  std::string description_zh;     /**< Quick Pick / Description 节中文。 */
   std::string documentation_url;  /**< 完整 URL，可含 #anchor；空表示没有外链。 */
 };
 

@@ -184,6 +184,9 @@ bool ProjectUndoTarget::AddGraph(const GraphClipboard& graph) {
   if (!graph.name.empty()) {
     _model.renameGraph(created, graph.name);
   }
+  if (created->graph() != nullptr) {
+    created->graph()->setRemark(graph.remark);
+  }
   return true;
 }
 

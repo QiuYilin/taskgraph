@@ -853,6 +853,60 @@ TEST(Project, NodeRemarkRoundtrip) {
   std::filesystem::remove_all(root, error);
 }
 
+TEST(Project, GraphRemarkRoundtrip) {
+  const std::filesystem::path root =
+      MakeTempRoot("taskgraph-project-test-graph-remark");
+  std::error_code error;
+
+  tg::Controller writer;
+  RegisterTypes(writer);
+  auto graph = std::make_shared<tg::Graph>("Notes");
+  graph->setRemark("keep this graph note");
+  writer.addGraph(graph);
+  EXPECT_TRUE(writer.saveProjectAs(root)) << "save graph remark project";
+
+  const auto read_text = [](const std::filesystem::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    std::ostringstream buffer;
+    buffer << input.rdbuf();
+    return buffer.str();
+  };
+  const std::string graph_text =
+      read_text(root / tg::ProjectIo::graphFileRelativePath(0));
+  EXPECT_NE(graph_text.find("\"remark\": \"keep this graph note\""),
+            std::string::npos)
+      << "graph remark written to graph json";
+
+  tg::Controller reader;
+  RegisterTypes(reader);
+  EXPECT_TRUE(reader.openProject(root)) << "open graph remark project";
+  ASSERT_EQ(reader.getGraphs().size(), std::size_t{1});
+  EXPECT_EQ(reader.getGraphs()[0]->remark(), "keep this graph note");
+
+  std::filesystem::remove_all(root, error);
+}
+
+TEST(Project, EmptyGraphRemarkIsNotWritten) {
+  const std::filesystem::path root =
+      MakeTempRoot("taskgraph-project-test-empty-graph-remark");
+  std::error_code error;
+
+  tg::Controller writer;
+  RegisterTypes(writer);
+  auto graph = std::make_shared<tg::Graph>("Plain");
+  writer.addGraph(graph);
+  EXPECT_TRUE(writer.saveProjectAs(root)) << "save plain graph project";
+
+  std::ifstream input(root / tg::ProjectIo::graphFileRelativePath(0),
+                      std::ios::binary);
+  std::ostringstream buffer;
+  buffer << input.rdbuf();
+  EXPECT_EQ(buffer.str().find("\"remark\""), std::string::npos)
+      << "empty graph remark stays out of graph json";
+
+  std::filesystem::remove_all(root, error);
+}
+
 TEST(Project, EnumPropertySavesStableId) {
   const std::filesystem::path root =
       MakeTempRoot("taskgraph-project-test-enum-id");

@@ -246,6 +246,16 @@ class TASKGRAPH_EXPORT Graph {
    */
   void setName(std::string name) { _name = std::move(name); }
 
+  /** \brief 用户给这张图写的备注。
+   *  \return 备注文本；没有备注时为空串。
+   */
+  const std::string& remark() const { return _remark; }
+
+  /** \brief 设置图级用户备注；空串表示没有备注。
+   *  \param[in] remark 备注文本。
+   */
+  void setRemark(std::string remark) { _remark = std::move(remark); }
+
   /** \brief 当前变量表（只读）。运行中不可修改。 */
   const std::vector<GraphVariable>& graphVariables() const { return _variables; }
 
@@ -364,6 +374,7 @@ class TASKGRAPH_EXPORT Graph {
   ControlPlan _control_plan;
   tf::Taskflow _taskflow;
   std::string _name{"Graph"};
+  std::string _remark;
   /** \brief 图结构变化后需重建 ControlPlan 与 taskflow。 */
   bool _dirty = true;
   // 发布缓冲：worker 写完输出后把 shared_ptr 交到这里，界面线程只读这张表。

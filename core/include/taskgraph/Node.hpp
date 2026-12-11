@@ -26,6 +26,15 @@ enum class PropertyEditor { Auto, Integer, Double, Text, File, Directory, Enum }
 /** \brief 属性在界面里的落点：属性表或端口上的类型选择器。 */
 enum class PropertyPlacement { Table, Port };
 
+/** \brief 可选的双语属性说明；悬停属性行时按当前语言显示。
+ *
+ *  由节点作者在代码里声明，随节点构造重建，不进工程存档。空串表示没有说明。
+ */
+struct PropertyText {
+  std::string description_en; /**< 英文说明；空表示没有。 */
+  std::string description_zh; /**< 中文说明；空表示没有。 */
+};
+
 /** \brief 属性提示：编辑器样式、数值范围/步进与路径语义。
  *
  *  choices 存枚举标签，枚举值以 int 下标存进 PropertyValue；下标只在本进程内
@@ -92,6 +101,7 @@ struct PropertyHints {
   PropertyPlacement placement =
       PropertyPlacement::Table;   /**< 画在属性表还是端口类型行。 */
   bool is_project_path = true;    /**< string 是否按工程相对路径存。 */
+  PropertyText text;              /**< 悬停说明（双语）；默认空。 */
 };
 
 class Graph;
@@ -287,6 +297,14 @@ class TASKGRAPH_EXPORT Node : public std::enable_shared_from_this<Node> {
    */
   virtual const char* fixedPortCaption(PortType port_type,
                                        unsigned int index) const;
+
+  /** \brief 某个端口的可选双语说明（悬停属性行时显示）。
+   *  \param[in] port_type 输入或输出。
+   *  \param[in] index 该方向上的端口号。
+   *  \return 双语说明；没有时返回空字段。
+   */
+  virtual PropertyText fixedPortDescription(PortType port_type,
+                                            unsigned int index) const;
 
   /** \brief 该端口绑定的类型切换属性下标；-1 表示该端口没有类型选择器。
    *

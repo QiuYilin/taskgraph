@@ -181,7 +181,7 @@ inline void Ui::ShowOutputContent() {
         }
         // 紧凑时只留方框，悬停补完整标签。
         if (compact && ImGui::IsItemHovered()) {
-          ImGui::SetTooltip("%s", auto_scroll_label.c_str());
+          ShowItemTooltip(auto_scroll_label, kDescriptionTooltipWrapWidthEpx);
         }
         break;
       }

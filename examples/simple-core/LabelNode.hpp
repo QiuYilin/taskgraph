@@ -41,18 +41,24 @@ class LabelNode : public tg::Node {
     tg::PropertyHints title_hints;
     title_hints.editor = tg::PropertyEditor::Text;
     title_hints.is_project_path = false;
+    title_hints.text.description_en = "Label text prepended to the input value.";
+    title_hints.text.description_zh = "拼在输入值前面的标签文本。";
     // 标签文本：非路径字符串，不参与工程相对路径换算。
     _title = addProperty(kTitleProperty, std::string(label_demo::kTitleDefault),
                          title_hints);
 
     tg::PropertyHints source_hints;
     source_hints.editor = tg::PropertyEditor::File;
+    source_hints.text.description_en = "Source file browsed as an import path.";
+    source_hints.text.description_zh = "作为导入路径浏览的源文件。";
     // 源文件路径：Browse 选文件，存盘时相对化。
     _source = addProperty(kSourceProperty,
                           std::string(label_demo::kSourceDefault), source_hints);
 
     tg::PropertyHints folder_hints;
     folder_hints.editor = tg::PropertyEditor::Directory;
+    folder_hints.text.description_en = "Output directory browsed as an import path.";
+    folder_hints.text.description_zh = "作为导入路径浏览的输出目录。";
     // 输出目录：Browse 选目录，存盘时相对化。
     _folder = addProperty(kFolderProperty,
                           std::string(label_demo::kFolderDefault), folder_hints);
@@ -91,6 +97,15 @@ class LabelNode : public tg::Node {
   const char* fixedPortCaption(tg::PortType port_type,
                                unsigned int index) const override {
     return fixedPortId(port_type, index);
+  }
+
+  tg::PropertyText fixedPortDescription(tg::PortType port_type,
+                                        unsigned int index) const override {
+    if (port_type == tg::PortType::In && index == kInIndex) {
+      return tg::PropertyText{"Integer value to format into the label.",
+                              "要格式化进标签的整数值。"};
+    }
+    return {};
   }
 
   void compute() override {

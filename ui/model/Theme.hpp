@@ -73,6 +73,8 @@ inline constexpr float kPickNodeKindListSpacingYEpx = 2.0f;
 inline constexpr float kPickNodeKindWindowPaddingEpx = 6.0f;
 // 悬停说明统一用原生 tooltip，限宽换行。
 inline constexpr float kDescriptionTooltipWrapWidthEpx = 320.0f;
+// 两侧都放不下自然宽度时，收缩到的最小内容宽；再窄才遮挡。
+inline constexpr float kTooltipMinContentWidthEpx = 120.0f;
 // 属性表：扁输入、发丝分隔。
 inline constexpr float kPropertyFrameRounding = 0.0f;
 inline constexpr float kPropertyCellPadXEpx = 8.0f;
