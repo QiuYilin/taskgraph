@@ -185,6 +185,15 @@ class GraphTarget : public ui::UndoTarget {
     return true;
   }
 
+  bool SetGraphRemark(const std::string& graph_name,
+                      std::string remark) override {
+    if (_graph.getName() != graph_name) {
+      return false;
+    }
+    _graph.setRemark(std::move(remark));
+    return true;
+  }
+
   bool SetPresentation(const std::string& node_name, unsigned int index,
                        tg::InputPresentation presentation) override {
     auto node = Find(node_name);
@@ -476,6 +485,23 @@ TEST(Undo, SetNodeRemarkCommand) {
   EXPECT_EQ(node->remark(), kOldRemark);
   ASSERT_TRUE(stack.Redo(target));
   EXPECT_EQ(node->remark(), kNewRemark);
+}
+
+TEST(Undo, SetGraphRemarkCommand) {
+  tg::Controller controller;
+  RegisterKind(controller);
+  tg::Graph graph("Graph");
+  GraphTarget target(controller, graph);
+  graph.setRemark(kOldRemark);
+  ui::UndoStack stack;
+  ASSERT_TRUE(stack.Push(std::make_unique<ui::SetGraphRemarkCommand>(
+                             "Graph", kOldRemark, kNewRemark),
+                         target, false));
+  EXPECT_EQ(graph.remark(), kNewRemark);
+  ASSERT_TRUE(stack.Undo(target));
+  EXPECT_EQ(graph.remark(), kOldRemark);
+  ASSERT_TRUE(stack.Redo(target));
+  EXPECT_EQ(graph.remark(), kNewRemark);
 }
 
 TEST(Undo, RenameRejectsDuplicateWithoutStackEntry) {

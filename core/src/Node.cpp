@@ -301,6 +301,10 @@ namespace tg {
     return "";
   }
 
+  PropertyText Node::fixedPortDescription(PortType, unsigned int) const {
+    return {};
+  }
+
   void Node::ensurePorts() const {
     if (_ports_ready) {
       return;
@@ -348,6 +352,7 @@ namespace tg {
       property->name = !port->caption.empty() ? port->caption : port->id;
       property->value = defaultInputPropertyValue(index);
       property->bound_input_index = static_cast<int>(index);
+      property->hints.text = fixedPortDescription(PortType::In, index);
       _input_properties.push_back(std::move(property));
     }
   }

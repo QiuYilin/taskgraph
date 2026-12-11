@@ -1,14 +1,16 @@
 #pragma once
 
 #include "I18n.hpp"
+#include "NodeHelp.hpp"
 
-// 辅助侧栏：Properties。
+// 辅助侧栏上半：Properties 属性表（说明在下方 Description 窗格）。
 
 inline void Ui::ShowSecondarySideBar(
     const std::vector<std::shared_ptr<tg::Graph>>& graphs,
+    const std::shared_ptr<tg::Graph>& selected_graph,
     const std::shared_ptr<tg::Node>& selected_node) {
-  // Begin / End：辅助侧栏属性表（对照 Secondary Side Bar，保留停靠页签）。
-  // 最大化 Output 时属性表让位；Properties 页签单独关闭时只收起这一页。
+  // Begin / End：辅助侧栏上半的 Properties 窗格（属性表 / 连线表 / 控制边表）。
+  // 最大化 Output 时让位；关闭这个窗格只隐藏它，Description 仍可显示。
   if (_parts.secondary_sidebar_visible && _parts.properties_visible &&
       _maximized_view != MaximizedView::Output) {
     const std::string properties_window = tg::ui::PropertiesWindowName();
@@ -231,6 +233,64 @@ inline void Ui::ShowSecondarySideBar(
                                   ImGuiTableColumnFlags_WidthStretch,
                                   kPropertyValueColumnRatio);
           ImGui::TableHeadersRow();
+          // 悬停属性名显示作者声明的说明；用右侧浮动预览（Properties 靠右时翻左）。
+          const auto property_type_label =
+              [selected_node](
+                  const tg::Node::Property& property) -> std::string {
+            if (property.hints.editor == tg::PropertyEditor::Enum) {
+              return tg::ui::Tr("enum");
+            }
+            if (property.bound_input_index !=
+                tg::Node::kNativePropertyInputIndex) {
+              const tg::Node::Port* port = selected_node->inputPort(
+                  static_cast<unsigned int>(property.bound_input_index));
+              if (port != nullptr) {
+                return port->data_type.name;
+              }
+            }
+            switch (property.hints.editor) {
+              case tg::PropertyEditor::Integer:
+                return "int";
+              case tg::PropertyEditor::Double:
+                return "double";
+              case tg::PropertyEditor::Text:
+                return "string";
+              case tg::PropertyEditor::File:
+                return tg::ui::Tr("file");
+              case tg::PropertyEditor::Directory:
+                return tg::ui::Tr("directory");
+              default:
+                break;
+            }
+            if (std::holds_alternative<int>(property.value)) {
+              return "int";
+            }
+            if (std::holds_alternative<double>(property.value)) {
+              return "double";
+            }
+            if (std::holds_alternative<std::string>(property.value)) {
+              return "string";
+            }
+            if (std::holds_alternative<bool>(property.value)) {
+              return "bool";
+            }
+            return {};
+          };
+          const auto show_property_description =
+              [&property_type_label](const tg::Node::Property& property) {
+                if (!ImGui::IsItemHovered()) {
+                  return;
+                }
+                const ImVec2 view_min = ImGui::GetWindowPos();
+                const ImVec2 view_size = ImGui::GetWindowSize();
+                const ImVec2 view_max(view_min.x + view_size.x,
+                                      view_min.y + view_size.y);
+                ShowHoverPreview(
+                    property.name, property_type_label(property),
+                    tg::ui::PropertyDescriptionText(property.hints),
+                    ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), view_min,
+                    view_max);
+              };
           int property_index = 0;
           // 原生属性 + 全部输入槽：口模式只读，属性模式可改。
           for (const auto& property : selected_node->getEditableProperties()) {
@@ -246,6 +306,7 @@ inline void Ui::ShowSecondarySideBar(
                                   ToImVec4(property_tokens.editor_foreground));
             ImGui::TextUnformatted(property->name.c_str());
             ImGui::PopStyleColor();
+            show_property_description(*property);
             const bool bound_input =
                 property->bound_input_index !=
                 tg::Node::kNativePropertyInputIndex;
@@ -516,6 +577,15 @@ inline void Ui::ShowSecondarySideBar(
           ImGui::EndTable();
         }
         ImGui::PopID();
+      }
+      // 连线选中时只显示连线表；图或未选中时在这里给提示（节点属性表已在上方）。
+      if (!show_control && !show_link && selected_node == nullptr) {
+        if (selected_graph != nullptr) {
+          ImGui::TextDisabled("%s", tg::ui::Tr("No editable properties."));
+        } else {
+          ImGui::TextDisabled(
+              "%s", tg::ui::Tr("Select a node or graph to inspect."));
+        }
       }
       PopPropertiesContentStyle();
     }

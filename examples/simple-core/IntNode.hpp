@@ -21,6 +21,8 @@ class IntNode : public tg::Node {
   const char* fixedPortId(tg::PortType port_type, unsigned int index) const override;
   const char* fixedPortCaption(tg::PortType port_type,
                                unsigned int index) const override;
+  tg::PropertyText fixedPortDescription(tg::PortType port_type,
+                                        unsigned int index) const override;
   void compute() override;
   void onSetInPortData(unsigned int index,
                      std::shared_ptr<tg::NodeData> data) override;

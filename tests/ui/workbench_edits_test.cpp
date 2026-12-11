@@ -433,6 +433,36 @@ TEST(WorkbenchFocus, LinkSelectionLeavesSidebarNode) {
   EXPECT_EQ(focus.selected_node(), node.get());
 }
 
+TEST(WorkbenchFocus, ClearNodeSelectionRequestsCanvasClear) {
+  WorkbenchFocus focus;
+  auto node = std::make_shared<LinkNode>();
+  focus.SelectNode(node.get());
+  EXPECT_FALSE(focus.ConsumeCanvasSelectionClear())
+      << "选节点不应该留下清空请求";
+  focus.ClearNodeSelection();
+  EXPECT_EQ(focus.selected_node(), nullptr);
+  EXPECT_TRUE(focus.ConsumeCanvasSelectionClear());
+  EXPECT_FALSE(focus.ConsumeCanvasSelectionClear()) << "清空请求只消费一次";
+}
+
+TEST(WorkbenchFocus, SelectNodeCancelsCanvasClear) {
+  WorkbenchFocus focus;
+  auto node = std::make_shared<LinkNode>();
+  focus.ClearNodeSelection();
+  focus.SelectNode(node.get());
+  EXPECT_FALSE(focus.ConsumeCanvasSelectionClear());
+  EXPECT_EQ(focus.selected_node(), node.get());
+}
+
+TEST(WorkbenchFocus, CanvasWritebackCancelsCanvasClear) {
+  WorkbenchFocus focus;
+  auto node = std::make_shared<LinkNode>();
+  focus.ClearNodeSelection();
+  focus.SetSelectedNodeFromCanvas(node.get());
+  EXPECT_FALSE(focus.ConsumeCanvasSelectionClear());
+  EXPECT_EQ(focus.selected_node(), node.get());
+}
+
 TEST(LinkVariable, UsesOutputCaptionTypeAndMappedValue) {
   tg::Node::Port output;
   output.caption = "out_data";

@@ -288,7 +288,8 @@ inline void Ui::ShowVariablesPanel() {
       }
       ImGui::EndDisabled();
       if (ImGui::IsItemHovered() && !running) {
-        ImGui::SetTooltip("%s", tg::ui::Tr("Delete Variable"));
+        ShowItemTooltip(tg::ui::Tr("Delete Variable"),
+                        kDescriptionTooltipWrapWidthEpx);
       }
 
       ImGui::PopID();

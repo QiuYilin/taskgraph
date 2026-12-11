@@ -30,6 +30,8 @@ class VariableGetNode : public Node {
     PropertyHints hints;
     hints.editor = PropertyEditor::Text;
     hints.is_project_path = false;
+    hints.text.description_en = "Graph variable read by this node.";
+    hints.text.description_zh = "本节点读取的图级变量。";
     _variable = addProperty(kVariableNameProperty, std::string{}, hints);
   }
 
@@ -115,6 +117,8 @@ class VariableSetNode : public Node {
     PropertyHints hints;
     hints.editor = PropertyEditor::Text;
     hints.is_project_path = false;
+    hints.text.description_en = "Graph variable written by this node.";
+    hints.text.description_zh = "本节点写入的图级变量。";
     _variable = addProperty(kVariableNameProperty, std::string{}, hints);
   }
 

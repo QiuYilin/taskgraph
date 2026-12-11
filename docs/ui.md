@@ -2,13 +2,13 @@
 
 `Ui::Run()` 打开一套工作台，两个后端共用 core 与 `ui/model`。ImGui 版的界面文案可在运行时切换 **English / 中文**；Qt 版仍为英文。本文先写 **ImGui 版**（默认后端，运行在 Hello ImGui 上），再写 **Qt 版**。
 
-工程是目录：`project.json`、`graphs/`、`assets/`。工程内路径存相对路径；业务会话在应用自己的用户配置目录的 `<应用名>/session.json`（默认应用名 `taskgraph`，示例用 `simple-ui` / `simple-qt`）。ImGui 版的窗口几何、停靠布局和主题由 Hello ImGui 写在当前工作目录的 `imgui.ini`。工程文件当前是 `fileVersion` 6；节点实例备注以 `remark` 存在 graph JSON，空备注不写，控制边存在 graph JSON 的 `controlEdges`（可带 `strength`），图级变量表以可选 `variables` 数组存在 graph JSON（`name`、`type`、`initial`）。v1–v5 的其余格式仍可载入（缺 Start 时补 Start；数据边不自动补控制路径），但枚举属性自 v6 起按 `PropertyHints.choice_ids` 的稳定身份存盘，旧版按整数下标保存的枚举值不再接受。`simple-ui` 与 `simple-qt` 都把源码里的 `demo-project` 复制到可执行文件旁再打开，改图不会弄脏仓库。
+工程是目录：`project.json`、`graphs/`、`assets/`。工程内路径存相对路径；业务会话在应用自己的用户配置目录的 `<应用名>/session.json`（默认应用名 `taskgraph`，示例用 `simple-ui` / `simple-qt`）。ImGui 版的窗口几何、停靠布局和主题由 Hello ImGui 写在当前工作目录的 `imgui.ini`。工程文件当前是 `fileVersion` 6；节点实例备注存在节点对象的 `remark`，图备注存在 graph JSON 顶层的 `remark`，空备注都不写；控制边存在 graph JSON 的 `controlEdges`（可带 `strength`），图级变量表以可选 `variables` 数组存在 graph JSON（`name`、`type`、`initial`）。v1–v5 的其余格式仍可载入（缺 Start 时补 Start；数据边不自动补控制路径），但枚举属性自 v6 起按 `PropertyHints.choice_ids` 的稳定身份存盘，旧版按整数下标保存的枚举值不再接受。`simple-ui` 与 `simple-qt` 都把源码里的 `demo-project` 复制到可执行文件旁再打开，改图不会弄脏仓库。
 
-画布用 exec 引脚显示、创建和删除控制边：普通节点左侧一个 exec 输入、右侧一个 exec 输出，`tg::BranchNode` 右侧分 `then` / `else` 两支，`tg::ForLoopNode` / `tg::WhileLoopNode` 右侧分 `Loop Body` / `Completed` 两支，`tg::StartNode` 没有控制输入、只有普通输出且可以扇出多条控制边。exec 引脚在节点里只画右向三角色形，输入与输出方向一致，不写 `in` / `exec` 文字，悬停时用 tooltip 说明角色；所有输入引脚（数据 + exec）贴节点左侧内容边，所有输出引脚（数据 + exec）贴节点右侧内容边，右边缘取标题、左列和最宽数据输出标签三者的最大宽度，没有数据输出的条件节点和 Start 也贴右边缘。控制边用主题里的控制色和三角引脚与数据边区分；强控制边用控制色实线，弱控制边用更细、更淡的控制色，目标节点 exec 输入旁显示只读 `Join: All/Any/Mixed` badge。拉线预览和真正连接都只走 `Graph::canConnectControl`，条件每支只允许一个目标、Start 允许扇出多条出边，规则与 core 一致。选中控制边时属性表显示只读的两端与分支，以及可编辑的 `Join Strength`：普通源可在 `Strong` / `Weak` 间切换，condition/Start 源锁定 `Weak`；画布右键控制边也能直接切换 `Strong` / `Weak`。同一目标的所有入边必须统一，混合时目标/边标红并在 Output 报错。取消/删除控制边时保留强度，复制/粘贴和 Undo 一起携带。在画布里新建的数据边仍不会自动生成控制边，新增数据连接后要让图能 Run，仍需用 `connectControl` 显式补上执行顺序。节点外形按角色区分：普通节点保持中性 chrome；条件节点与 Start 入口用控制色标题带和更方的圆角；变量 Get/Set 用变量类型色标题带和更圆的圆角；边框只换颜色不加粗，选中和悬停仍用全局 focus 色。
+画布用 exec 引脚显示、创建和删除控制边：普通节点左侧一个 exec 输入、右侧一个 exec 输出，`tg::BranchNode` 右侧分 `then` / `else` 两支，`tg::ForLoopNode` / `tg::WhileLoopNode` 右侧分 `Loop Body` / `Completed` 两支，`tg::StartNode` 没有控制输入、只有普通输出且可以扇出多条控制边。exec 引脚在节点里只画右向三角色形，输入与输出方向一致，不写 `in` / `exec` 文字，悬停时用 tooltip 说明角色（该类型 chip 锚在引脚上方/下方）；所有输入引脚（数据 + exec）贴节点左侧内容边，所有输出引脚（数据 + exec）贴节点右侧内容边，右边缘取标题、左列和最宽数据输出标签三者的最大宽度，没有数据输出的条件节点和 Start 也贴右边缘。控制边用主题里的控制色和三角引脚与数据边区分；强控制边用控制色实线，弱控制边用更细、更淡的控制色，目标节点 exec 输入旁显示只读 `Join: All/Any/Mixed` badge。拉线预览和真正连接都只走 `Graph::canConnectControl`，条件每支只允许一个目标、Start 允许扇出多条出边，规则与 core 一致。选中控制边时属性表显示只读的两端与分支，以及可编辑的 `Join Strength`：普通源可在 `Strong` / `Weak` 间切换，condition/Start 源锁定 `Weak`；画布右键控制边也能直接切换 `Strong` / `Weak`。同一目标的所有入边必须统一，混合时目标/边标红并在 Output 报错。取消/删除控制边时保留强度，复制/粘贴和 Undo 一起携带。在画布里新建的数据边仍不会自动生成控制边，新增数据连接后要让图能 Run，仍需用 `connectControl` 显式补上执行顺序。节点外形按角色区分：普通节点保持中性 chrome；条件节点与 Start 入口用控制色标题带和更方的圆角；变量 Get/Set 用变量类型色标题带和更圆的圆角；边框只换颜色不加粗，选中和悬停仍用全局 focus 色。
 
 图级变量表在 **Variables** 面板（Graph > Variables）里编辑，表格列是 **Name**、**Type**、**Initial**，另有删除动作。**Add Variable** 新建一项；类型下拉来自 `Controller::variableTypes()`，具体类型由应用注册 `tg::VariableTypeInfo`，taskgraph 不内置点云、图像等类型。名字在同一张图内唯一，改名会同步所有 Get/Set 节点的 `variable` 属性；改类型会刷新这些节点的端口类型并断开不再兼容的边。删除仍有 Get/Set 引用的变量会被阻止。初值优先用应用注册的类型编辑器，没注册时退回序列化字符串文本框；每次新建、删除、改名、改类型、改初值都进当前图的撤销栈。图正在跑时整张表只读。变量 Get/Set 节点的 `variable` 属性在属性表里是当前图变量名的下拉。纯 Get 不 lower、没有 exec 引脚，控制边不能拖到或拖出它；每次 Run 都用初值重建存储，run 结束后 Monitor 才能读到最终写值（run 中看到的是启动快照）。
 
-一个工程可以有多张 graph。节点属于创建它的那张 graph。种类要先 `registerNodeType`，编辑区里的新建、打开工程和粘贴都走这份登记；界面名默认去掉 type id 末尾的 `Node`，显式 caption 原样使用。注册时还可传 `tg::NodeTypeText`（分类中文名、英文/中文说明、文档 URL），供 Quick Pick 悬停说明与辅助侧栏的 **Description** 页签使用；字段与注册写法见 [`node-description-i18n.md`](node-description-i18n.md)。怎么建工程、怎么 `run`，见仓库根目录的 README。ImGui 工作台另有一份用户目录 `%APPDATA%/<应用名>/node_catalog.json`（其它平台在对应的用户配置目录；默认应用名 `taskgraph`，示例用 `simple-ui` / `simple-qt`），只决定新建节点时的候选，不写进工程文件；工程里已有节点仍按注册表加载和运行。
+一个工程可以有多张 graph。节点属于创建它的那张 graph。种类要先 `registerNodeType`，编辑区里的新建、打开工程和粘贴都走这份登记；界面名默认去掉 type id 末尾的 `Node`，显式 caption 原样使用。注册时还可传 `tg::NodeTypeText`（分类中文名、英文/中文说明、文档 URL），供 Quick Pick 悬停说明与辅助侧栏 Properties 页签的 **Description** 节使用；字段与注册写法见 [`node-description-i18n.md`](node-description-i18n.md)。怎么建工程、怎么 `run`，见仓库根目录的 README。ImGui 工作台另有一份用户目录 `%APPDATA%/<应用名>/node_catalog.json`（其它平台在对应的用户配置目录；默认应用名 `taskgraph`，示例用 `simple-ui` / `simple-qt`），只决定新建节点时的候选，不写进工程文件；工程里已有节点仍按注册表加载和运行。
 
 # ImGui 版
 
@@ -20,7 +20,7 @@
 ├────┬────────────┬────────────────────────────┬──────────────┤
 │活动│ 主侧栏     │ 编辑区                      │ 辅助侧栏     │
 │栏  │ Explorer   │ 页签                        │ Properties   │
-│    │            │ 画布 / Welcome / 快捷键     │ Description  │
+│    │            │ 画布 / Welcome / 快捷键     │              │
 │    │            ├────────────────────────────┤              │
 │    │            │ 面板  Output                │              │
 ├────┴────────────┴────────────────────────────┴──────────────┤
@@ -40,7 +40,7 @@
 
 - **File**：New Project...、Open Project...、Open Recent、Save、Save As...。**Preferences > Theme** 在 Dark 与 Light 之间切换，立刻生效，由 Hello ImGui 记住，重启后恢复。**Preferences > Language** 在 **English** 与 **中文** 之间切换，立即重画界面并写入会话；下游翻译接入见 [`node-description-i18n.md`](node-description-i18n.md)。**Preferences > Keyboard Shortcuts** 在编辑区打开快捷键页签。
 - **Edit**：Undo、Redo、Cut、Copy、Paste、Delete。Undo/Redo 走全局栈（图操作与各页签节点操作统一排序），其余命令作用于当前选中的节点。
-- **View**：Appearance、Explorer、Search、Node Catalog、Properties、Description、Output、Monitor、Primary Side Bar、Status Bar、Reset Layout、Show Type Names。**Properties** 和 **Description** 分别开关辅助侧栏的两个页签，两个都关掉时整个辅助侧栏隐藏。**Reset Layout** 恢复默认比例、清除最大化并重新停靠，不改各区域可见性。**Monitor** 在还没有 Monitor 窗口时，用第一个注册 kind 新建一个独立窗口；已经有窗口时不变。另外注册到 View 的独立视图窗口也列在这里：每个是可停靠的 ImGui 原生窗口，用标题栏上的关闭按钮关掉，没有铺满工作区的按钮。第一次出现在工作区中央。
+- **View**：Appearance、Explorer、Search、Node Catalog、Properties、Output、Monitor、Primary Side Bar、Status Bar、Reset Layout、Show Type Names。**Properties** 开关辅助侧栏；关闭它即隐藏整个辅助侧栏。**Reset Layout** 恢复默认比例、清除最大化并重新停靠，不改各区域可见性。**Monitor** 在还没有 Monitor 窗口时，用第一个注册 kind 新建一个独立窗口；已经有窗口时不变。另外注册到 View 的独立视图窗口也列在这里：每个是可停靠的 ImGui 原生窗口，用标题栏上的关闭按钮关掉，没有铺满工作区的按钮。第一次出现在工作区中央。
 - **Graph**：**Variables** 打开图级变量表；窗口可停靠也可浮动。
 - **Run**：**Run Graph** 启动当前 graph 后立刻返回，不堵住这一帧。没有 graph，或当前 graph 已在跑时，这项不可用。其它 graph 可以同时跑。节点任务一返回，下一帧 Monitor 就能显示该节点的新输出。
 - **Help**：**Welcome** 打开 Welcome 页签。
@@ -67,11 +67,11 @@
 
 有工程时，树根是工程名。点工程名左边的箭头收起或展开整棵图树；鼠标悬停在这一行时，右侧出现 **+ Node**、**+ Graph** 和 **+ Paste**。这些按钮不在窗口标题上。
 
-**+ Node** 打开种类 Quick Pick，顶部可在 **Available** 与 **My Catalog** 间切换，选中只进入落点，不创建节点；没有 graph 时这个按钮不可用。**Available** 按 category 分组列出全部已登记种类，**My Catalog** 按用户目录树显示，两边都按树缩进、分类标题可点箭头收起或展开；过滤时忽略折叠，命中项始终可见。列表行显示节点 caption（英文原样），悬停某一行时用原生 tooltip 显示该种类的完整说明；说明为空时不弹，随语言切换，离开列表行或关闭列表即隐藏。切换后的目录选择会记住并写入 `session.json`。**+ Graph** 新建一张空图并立刻就地命名；新图自带一个 `Start`，不打开编辑区页签。**+ Paste** 把图剪贴板里的整图贴成新图（剪贴板空时不可用），内容没有 `Start` 时补一个并连到控制根。
+**+ Node** 打开种类 Quick Pick，顶部可在 **Available** 与 **My Catalog** 间切换，选中只进入落点，不创建节点；没有 graph 时这个按钮不可用。**Available** 按 category 分组列出全部已登记种类，**My Catalog** 按用户目录树显示，两边都按树缩进、分类标题可点箭头收起或展开；过滤时忽略折叠，命中项始终可见。列表行显示节点 caption（英文原样），悬停某一行时在列表/弹窗右侧弹浮动预览（放不下翻左）：标题 caption、元信息 `type_id · 分类`、正文说明；说明为空时不弹，随语言切换，离开列表行或关闭列表即隐藏。切换后的目录选择会记住并写入 `session.json`。**+ Graph** 新建一张空图并立刻就地命名；新图自带一个 `Start`，不打开编辑区页签。**+ Paste** 把图剪贴板里的整图贴成新图（剪贴板空时不可用），内容没有 `Start` 时补一个并连到控制根。
 
 每张 graph 占一行，下面只列出用这张 graph 创建的节点。还没有节点时，这一行仍然留着，下面是空的。点图名左边的箭头只展开或收起。点图名会清掉节点选中，并在编辑区打开这张图的页签。
 
-图的右键菜单：**New Node**、**Cut**、**Copy**、**Paste**、**Run**、**Rename**、**Delete**。节点：**Cut**、**Copy**、**Rename**、**Delete**。节点说明在辅助侧栏的 **Description** 页签里跟随选中节点显示。**New Node** 的落点规则和 **+ Node** 相同，也打开同一份 Quick Pick；图级的 **Cut**/**Copy**/**Paste** 走整图剪贴板（复制粘贴命名 `<源名>_copy`，剪切粘贴复用原名），**Paste** 贴的是图，节点 **Paste** 只在画布空白处；**Run** 跑这张图。
+图的右键菜单：**New Node**、**Cut**、**Copy**、**Paste**、**Run**、**Rename**、**Delete**。节点：**Cut**、**Copy**、**Rename**、**Delete**。图/节点说明在辅助侧栏 **Properties** 页签的 **Description** / **Note** 折叠节里跟随当前选中项显示。**New Node** 的落点规则和 **+ Node** 相同，也打开同一份 Quick Pick；图级的 **Cut**/**Copy**/**Paste** 走整图剪贴板（复制粘贴命名 `<源名>_copy`，剪切粘贴复用原名），图备注随整图剪贴板和撤销一起携带；**Paste** 贴的是图，节点 **Paste** 只在画布空白处；**Run** 跑这张图。
 
 主侧栏有焦点、并且不在改文字时：**F2** 有选中节点就改该节点名，否则改当前图名；**Delete** 或 **Backspace** 有选中节点就删节点，否则删当前图；**Ctrl+C** / **Ctrl+X** 对选中项复制/剪切（选中节点则节点，选中图则整图），**Ctrl+V** 贴一张图。同一张图里节点 identifier 必须唯一，重名会被拒绝，不会自动加后缀。
 
@@ -89,7 +89,7 @@
 
 - **Available**：按 category 分组列出全部已登记种类，只读，不提供改名或删除；分类标题可点箭头收起或展开，过滤匹配 caption 和分类名时忽略折叠。左键或右键种类行都会高亮该行；这个高亮只用于反馈，不改变 Add to My Catalog 的落点。两块各自保留选中行，点其中一块不会清掉另一块的选中。
 - 添加节点：把 Available 行拖到 My Catalog 的分类或根；或右键 Available 行选 **Add to My Catalog**，加到当前选中的分类（没有选中就加到根）。没有双击添加。
-- **My Catalog**：**MY CATALOG** 节标题就是根行，点它清掉 MY CATALOG 的节点和分类选中，拖到它加到根；分类只从根行或分类行右键菜单 **+ Category** 新建，不在视图上方放单独按钮；分类可就地重命名、删除；节点条目可移除；分类和条目都可拖动排序，拖到分类行下半部分放进分类，拖到上半部分插到它前面。分类和节点条目左键或右键都选中点击行：分类高亮分类，节点高亮节点本身，不再替节点高亮父分类；Add to My Catalog 落到节点所在分类或选中的分类。节点条目右键 **Edit Description** 可覆盖该种类的内置说明；保存后 Description 页签、Available / My Catalog 的悬停说明和 Quick Pick 悬停说明都使用覆盖文本。**Reset to Default** 或清空保存后恢复内置说明。覆盖按 `type_id` 保留，未注册的种类重新注册后继续生效。
+- **My Catalog**：**MY CATALOG** 节标题就是根行，点它清掉 MY CATALOG 的节点和分类选中，拖到它加到根；分类只从根行或分类行右键菜单 **+ Category** 新建，不在视图上方放单独按钮；分类可就地重命名、删除；节点条目可移除；分类和条目都可拖动排序，拖到分类行下半部分放进分类，拖到上半部分插到它前面。分类和节点条目左键或右键都选中点击行：分类高亮分类，节点高亮节点本身，不再替节点高亮父分类；Add to My Catalog 落到节点所在分类或选中的分类。节点条目右键 **Edit Description** 可覆盖该种类的内置说明；保存后 Description 窗格、Available / My Catalog 的浮层预览和 Quick Pick 浮层预览都使用覆盖文本。**Reset to Default** 或清空保存后恢复内置说明。覆盖按 `type_id` 保留，未注册的种类重新注册后继续生效。
 - 失效 `type_id`：文件里保留，重新注册后恢复；**My Catalog** 和 **PickNodeKind** 都显示 `type_id (Missing kind)`，选择窗口里置灰、不可选，可手动移除。
 - 空分类：**My Catalog** 和 **PickNodeKind** 都显示分类标题；选择窗口里作为可折叠的分组标题出现，不能选成节点。
 - 每次修改立即写回目录文件。删除目录项只影响新建候选，不删除工程里的节点，也不影响已有节点的加载和运行。
@@ -122,7 +122,7 @@ graph 页签下面是画布。节点第一次出现时，工程里有坐标就�
 右键菜单：
 
 - 输入引脚：**Convert to Property**。
-- 节点：**Cut**、**Copy**、**Rename**、**Delete**。**Rename** 弹输入框改名，确认后进撤销栈。节点说明在辅助侧栏的 **Description** 页签里跟随选中节点显示。
+- 节点：**Cut**、**Copy**、**Rename**、**Delete**。**Rename** 弹输入框改名，确认后进撤销栈。图/节点说明在辅助侧栏 **Properties** 页签的 **Description** / **Note** 折叠节里跟随当前选中项显示。
 - 空白处：**New Node**（读 **My Catalog**）、**Paste**。剪贴板为空时 **Paste** 不可用。
 
 **Ctrl+C** 复制选中节点，以及这些节点之间的连线。只选中连线时不复制。**Ctrl+X** 剪切这些节点。**Ctrl+V** 贴到指针处。剪贴板只留在当前进程里，换工程或重置工程时清掉。macOS 上这些 Ctrl 组合键是 Command。
@@ -131,13 +131,13 @@ graph 页签下面是画布。节点第一次出现时，工程里有坐标就�
 
 ## 辅助侧栏
 
-这里固定有两个页签：**Properties**、**Description**。
+辅助侧栏分上下两块，默认都显示：**Properties** 在上（约 60%）、**Description** 在下（约 40%），各有标题/关闭按钮，比例可拖。**View > Properties**、**View > Description** 分别开关；关掉一个另一个仍显示，两个都关才隐藏整块侧栏。
 
-**Description** 跟随当前选中节点，显示该节点种类的 caption、`typeId`、分类和说明；注册了文档 URL 时还有 **Open Documentation**，用系统浏览器打开并保留 `#anchor`。说明文字是只读的，用户覆盖只在 My Catalog 的 **Edit Description** 里改。说明下面有 **Note** 小标题：默认只读显示备注，点 **Edit** 才出现输入框；**Save** 写回备注并保存当前工程，**Cancel** 或切换节点丢弃未保存编辑。备注属于工程数据，随工程保存，复制/粘贴节点时一起复制，画布和 Explorer 不显示。没有选中节点、或选中的是连线时显示 `Select a node to see its description.`；种类已从注册表移除时显示 `Unknown node kind`。选中变化只更新内容，不自动切走 Properties；节点右键菜单不再提供 **Show Description**。
+**Description** 跟随当前选中：节点显示该节点种类的 caption、`typeId`、分类和说明；注册了文档 URL 时还有 **Open Documentation**，用系统浏览器打开并保留 `#anchor`。说明文字是只读的，用户覆盖只在 My Catalog 的 **Edit Description** 里改。下面 **Note** 默认只读显示备注，点 **Edit** 才出现输入框；**Save** 写回备注并保存当前工程，**Cancel** 或切换选中目标丢弃未保存编辑。备注属于工程数据，随工程保存；节点备注复制/粘贴节点时一起复制，图备注随整图复制/剪切/粘贴和撤销一起携带，画布和 Explorer 不显示。选中图时 Description 显示图名大标题 + `Graph · 1 node` / `Graph · N nodes`（中文都是 `图 · N 个节点`）再跟 Note；选中连线时 Description 显示无选中提示。没有选中任何对象时显示 `Select a node or graph to inspect.`；节点种类已从注册表移除时显示 `Unknown node kind`。选中变化只更新内容，不自动切换窗格；节点右键菜单不再提供 **Show Description**。
 
-页签栏右侧有**最大化/还原**按钮；两个页签都可单独关闭，浮动时关闭在标题栏上。最大化时隐藏所有其它停靠（主侧栏、编辑区、Output），只留活动栏、标题栏和状态栏，两个页签都保留；再点还原回到最大化前的布局。关闭其中一个页签只收起这一页，另一个仍留在辅助侧栏；Properties 关闭后最大化/还原按钮跟到 Description 页签上。两个页签都关闭时辅助侧栏隐藏。**View > Properties**、**View > Description** 分别恢复对应页签。
+**Properties** 放可编辑信息：选中节点显示属性表，选中连线/控制边显示对应的只读表；选中图时显示 `No editable properties.`（图信息在下方 Description）。页签栏右侧有**最大化/还原**按钮，画在上方可见窗格上；最大化整块辅助侧栏（两块一起占满主区域，保留上下分栏），还原回到最大化前的布局。两块都关闭时整块隐藏；浮动时关闭在标题栏上。
 
-选中节点时，表有三列：**Name**、**Type**、**Value**。原生属性可以直接改。整数是 `int`，布尔是勾选框，字符串可以手输；数字直接输入，没有 `-` / `+` 步进按钮（与 Qt 版一致）。File / Directory 的路径框占满值列，**Browse...** 在下一行右对齐，打开系统选择框。按钮用 secondary 样式（2px 圆角、1px 半透明描边）；工程路径弹窗里 **OK** 是 primary，**Cancel** 是 secondary。图像和点云的值是导入文件的路径。变量 Get/Set 节点的 `variable` 属性用当前图变量名的下拉，改选后端口类型随变量表刷新。
+选中节点时，表有三列：**Name**、**Type**、**Value**。原生属性可以直接改。整数是 `int`，布尔是勾选框，字符串可以手输；数字直接输入，没有 `-` / `+` 步进按钮（与 Qt 版一致）。File / Directory 的路径框占满值列，**Browse...** 在下一行右对齐，打开系统选择框。按钮用 secondary 样式（2px 圆角、1px 半透明描边）；工程路径弹窗里 **OK** 是 primary，**Cancel** 是 secondary。图像和点云的值是导入文件的路径。变量 Get/Set 节点的 `variable` 属性用当前图变量名的下拉，改选后端口类型随变量表刷新。ImGui 版悬停属性名时，弹**右侧浮动预览**（Properties 在屏幕右缘时翻到左侧）：标题是属性名，元信息是类型，正文是作者声明的说明；没有说明不弹，值编辑器上不弹。
 
 有固定输入口时，每个输入槽默认以端口露面：画布上有引脚，属性表仍列出这一行，但只读。右键 **Convert to Property** 后，画布不再画这只引脚，属性表可以改；指向该口的入边会断开，口上的上游数据清空。右键 **Convert to Port** 改回端口露面。属性露面时，不能再把线连到这个口。节点一开始就没有固定输入口时，没有这套切换，只有原生属性。
 

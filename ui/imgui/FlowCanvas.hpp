@@ -91,6 +91,10 @@ inline void Ui::ShowFlowCanvas() {
   ApplyFlowCanvasTheme(editor_style, library_keys.editor_focused);
   // Begin / End：节点编辑器。图里已有的节点画在网格上。
   ax::NodeEditor::Begin("CanvasEditor");
+  // 侧栏点图名清节点选中时，画布也要清自己的选中，避免同帧写回旧节点。
+  if (_focus.ConsumeCanvasSelectionClear()) {
+    ax::NodeEditor::ClearSelection();
+  }
   // 没有选中的图时不画节点。
   if (!graphs.empty()) {
     // 换图时清掉 exec 引脚身份，避免节点地址复用后继承旧引脚。

@@ -200,7 +200,8 @@ inline void Ui::ShowPrimarySideBar(
           ImGui::PopID();
           // 悬停才说明这个按钮会弹出节点种类。
           if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("%s", tg::ui::Tr("New Node"));
+            ShowItemTooltip(tg::ui::Tr("New Node"),
+                            kDescriptionTooltipWrapWidthEpx);
           }
           ImGui::EndDisabled();
           ImGui::SameLine(0.0f, action_gap);
@@ -214,7 +215,8 @@ inline void Ui::ShowPrimarySideBar(
           ImGui::PopID();
           // 悬停才说明这个按钮会新建一张空图。
           if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("%s", tg::ui::Tr("New Graph"));
+            ShowItemTooltip(tg::ui::Tr("New Graph"),
+                            kDescriptionTooltipWrapWidthEpx);
           }
           ImGui::SameLine(0.0f, action_gap);
           // 点 Paste 把图剪贴板里的整图贴成新图；剪贴板空时禁用。
@@ -227,7 +229,8 @@ inline void Ui::ShowPrimarySideBar(
           }
           ImGui::PopID();
           if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("%s", tg::ui::Tr("Paste Graph"));
+            ShowItemTooltip(tg::ui::Tr("Paste Graph"),
+                            kDescriptionTooltipWrapWidthEpx);
           }
           ImGui::EndDisabled();
           PopExplorerProjectActionStyle();
@@ -407,7 +410,7 @@ inline void Ui::ShowPrimarySideBar(
             }
             // identifier 与 kind 不同时，悬停行提示 kind，改名后仍能看出功能。
             if (node->typeId() != node->getName() && ImGui::IsItemHovered()) {
-              ImGui::SetTooltip("%s", node->typeId().c_str());
+              ShowItemTooltip(node->typeId(), kDescriptionTooltipWrapWidthEpx);
             }
             // Begin / End：节点右键菜单。Cut、Copy、Rename、Delete。
             if (ImGui::BeginPopupContextItem("NodeContext")) {
@@ -594,7 +597,8 @@ inline void Ui::DrawRenameInput() {
   if (enter_pressed && taken) {
     _rename_focus = true;
     if (item_hovered || item_focused) {
-      ImGui::SetTooltip("%s", tg::ui::Tr(RenameTakenHint()));
+      ShowItemTooltip(tg::ui::Tr(RenameTakenHint()),
+                      kDescriptionTooltipWrapWidthEpx);
     }
     return;
   }
@@ -614,6 +618,7 @@ inline void Ui::DrawRenameInput() {
   }
   // 悬停或聚焦在撞名输入框上时提示原因。
   if (taken && (item_hovered || item_focused)) {
-    ImGui::SetTooltip("%s", tg::ui::Tr(RenameTakenHint()));
+    ShowItemTooltip(tg::ui::Tr(RenameTakenHint()),
+                    kDescriptionTooltipWrapWidthEpx);
   }
 }

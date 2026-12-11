@@ -20,11 +20,10 @@ struct UiTestPeer {
   static WorkbenchParts& Parts(Ui& ui) { return ui._parts; }
   static void ShowSecondarySideBar(
       Ui& ui, const std::vector<std::shared_ptr<tg::Graph>>& graphs) {
-    ui.ShowSecondarySideBar(graphs, nullptr);
+    ui.ShowSecondarySideBar(graphs, nullptr, nullptr);
   }
-  static void ShowNodeDescriptionPanel(
-      Ui& ui, const std::shared_ptr<tg::Node>& selected_node) {
-    ui.ShowNodeDescriptionPanel(selected_node);
+  static void ShowNodeDescription(Ui& ui) {
+    ui.ShowNodeDescriptionPanel(nullptr, nullptr);
   }
   static void ShowPrimarySideBar(
       Ui& ui, const std::vector<std::shared_ptr<tg::Graph>>& graphs,
@@ -92,12 +91,12 @@ WorkbenchDockingState StateFromParts(const WorkbenchParts& parts) {
   return state;
 }
 
-void DrawSecondarySideBarTabs(Ui& ui,
-                              const std::vector<std::shared_ptr<tg::Graph>>&
-                                  graphs) {
+void DrawSecondarySideBar(Ui& ui,
+                          const std::vector<std::shared_ptr<tg::Graph>>& graphs) {
   UiTestPeer::ShowSecondarySideBar(ui, graphs);
-  UiTestPeer::ShowNodeDescriptionPanel(ui, nullptr);
 }
+
+void DrawNodeDescription(Ui& ui) { UiTestPeer::ShowNodeDescription(ui); }
 
 }  // namespace
 
@@ -108,16 +107,17 @@ TEST(WindowButtons, SecondarySideBarTabsHaveCloseButtons) {
   const auto& graphs = controller.getGraphs();
 
   ImGui::NewFrame();
-  DrawSecondarySideBarTabs(ui, graphs);
+  DrawSecondarySideBar(ui, graphs);
+  DrawNodeDescription(ui);
   ImGui::EndFrame();
 
   EXPECT_TRUE(HasCloseButton(tg::ui::PropertiesWindowName()))
-      << "Properties tab keeps its close button";
+      << "Properties keeps its close button";
   EXPECT_TRUE(HasCloseButton(tg::ui::NodeDescriptionWindowName()))
-      << "Description tab keeps its close button";
+      << "Description keeps its close button";
 }
 
-TEST(WindowButtons, ClosingOneSideBarTabKeepsTheOther) {
+TEST(WindowButtons, ClosingOnePaneKeepsTheOther) {
   ScopedImGui imgui_scope;
   tg::Controller controller;
   Ui ui(controller);
@@ -125,10 +125,12 @@ TEST(WindowButtons, ClosingOneSideBarTabKeepsTheOther) {
   WorkbenchParts& parts = UiTestPeer::Parts(ui);
 
   ImGui::NewFrame();
-  DrawSecondarySideBarTabs(ui, graphs);
+  DrawSecondarySideBar(ui, graphs);
+  DrawNodeDescription(ui);
   ImGui::EndFrame();
 
   ui.SetPropertiesVisible(false);
+  EXPECT_FALSE(parts.properties_visible);
   EXPECT_TRUE(parts.secondary_sidebar_visible)
       << "Description keeps the secondary sidebar visible";
   const std::vector<WorkbenchDockableSpec> after_properties =
@@ -138,19 +140,18 @@ TEST(WindowButtons, ClosingOneSideBarTabKeepsTheOther) {
       SpecsContain(after_properties, tg::ui::NodeDescriptionWindowName()));
 
   ImGui::NewFrame();
-  DrawSecondarySideBarTabs(ui, graphs);
+  DrawSecondarySideBar(ui, graphs);
+  DrawNodeDescription(ui);
   ImGui::EndFrame();
-  EXPECT_TRUE(HasCloseButton(tg::ui::NodeDescriptionWindowName()))
-      << "Description is untouched after Properties closes";
   const ImGuiWindow* properties = WindowNamed(tg::ui::PropertiesWindowName());
   ASSERT_NE(properties, nullptr);
   EXPECT_NE(properties->LastFrameActive, ImGui::GetFrameCount())
       << "Properties is no longer submitted";
 
   ui.SetDescriptionVisible(false);
-  EXPECT_FALSE(parts.secondary_sidebar_visible);
-  EXPECT_FALSE(parts.properties_visible);
   EXPECT_FALSE(parts.description_visible);
+  EXPECT_FALSE(parts.secondary_sidebar_visible)
+      << "closing the last pane hides the secondary sidebar";
 
   ASSERT_TRUE(ui.ExecuteCommand("view.toggleProperties"));
   EXPECT_TRUE(parts.properties_visible);
@@ -159,7 +160,6 @@ TEST(WindowButtons, ClosingOneSideBarTabKeepsTheOther) {
 
   ASSERT_TRUE(ui.ExecuteCommand("view.toggleDescription"));
   EXPECT_TRUE(parts.description_visible);
-  EXPECT_TRUE(parts.secondary_sidebar_visible);
 
   ASSERT_TRUE(ui.ExecuteCommand("view.toggleProperties"));
   EXPECT_FALSE(parts.properties_visible);
@@ -189,7 +189,8 @@ TEST(WindowButtons, DockableWindowsCloseButtonMatrix) {
   ImGui::NewFrame();
   UiTestPeer::ShowPrimarySideBar(ui, graphs, selected_node, explorer_focused);
   UiTestPeer::ShowEditorArea(ui);
-  DrawSecondarySideBarTabs(ui, graphs);
+  DrawSecondarySideBar(ui, graphs);
+  DrawNodeDescription(ui);
   UiTestPeer::ShowPanelView(ui, kOutputPanelId);
   UiTestPeer::ShowPanelView(ui, "notes");
   ImGui::EndFrame();

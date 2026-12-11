@@ -94,6 +94,7 @@ class WorkbenchFocus {
     _pending_editor_select = node;
     _selected_link = nullptr;
     _selected_control_edge = nullptr;
+    _canvas_selection_clear = false;
   }
 
   void ClearNodeSelection() {
@@ -101,6 +102,15 @@ class WorkbenchFocus {
     _pending_editor_select = nullptr;
     _selected_link = nullptr;
     _selected_control_edge = nullptr;
+    // 画布可能还按着旧节点，下一次画布帧要清掉它的选中。
+    _canvas_selection_clear = true;
+  }
+
+  // 画布清掉自己的选中后调用；清空请求只消费一次。
+  bool ConsumeCanvasSelectionClear() {
+    const bool requested = _canvas_selection_clear;
+    _canvas_selection_clear = false;
+    return requested;
   }
 
   // 画布只选中连线时记下它，不改主侧栏里的节点选中。
@@ -131,6 +141,7 @@ class WorkbenchFocus {
     _selected_node = node;
     _selected_link = nullptr;
     _selected_control_edge = nullptr;
+    _canvas_selection_clear = false;
   }
 
   // 删节点时若选中落在该地址上则清掉。连线地址可能已随节点释放，这里一并丢掉。
@@ -364,6 +375,8 @@ class WorkbenchFocus {
   int _selected_graph_index = 0;
   tg::Node* _selected_node = nullptr;
   tg::Node* _pending_editor_select = nullptr;
+  // ClearNodeSelection 发出的画布清空请求；由 FlowCanvas 下一帧消费。
+  bool _canvas_selection_clear = false;
   const tg::ConnectionInfo* _selected_link = nullptr;
   const tg::ControlConnection* _selected_control_edge = nullptr;
   std::vector<EditorTab> _open_editors;

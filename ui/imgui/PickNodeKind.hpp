@@ -70,9 +70,20 @@ inline void Ui::ShowPickNodeKindPopup(
       // 这里按矩形判断悬停，说明仍交给原生 tooltip 定位。
       if (action == ExplorerRowAction::None &&
           ImGui::IsMouseHoveringRect(row_min, row_max)) {
-        ShowDescriptionTooltip(
-            tg::ui::NodeDescriptionText(kind, _type_descriptions),
-            kDescriptionTooltipWrapWidthEpx);
+        std::string meta = kind.type_id;
+        const std::string_view category = tg::ui::NodeCategoryLabel(kind);
+        // 空分类是默认组，不拼进元信息行。
+        if (!category.empty()) {
+          meta += " · ";
+          meta += tg::ui::Tr(category);
+        }
+        const ImVec2 view_min = ImGui::GetWindowPos();
+        const ImVec2 view_size = ImGui::GetWindowSize();
+        const ImVec2 view_max(view_min.x + view_size.x,
+                              view_min.y + view_size.y);
+        ShowHoverPreview(kind.caption, meta,
+                         tg::ui::NodeDescriptionText(kind, _type_descriptions),
+                         row_min, row_max, view_min, view_max);
       }
       if (action == ExplorerRowAction::Activate) {
         if (ArmPickedNodeKind(graphs, _focus, kind.type_id, kind.caption)) {

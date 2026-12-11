@@ -103,7 +103,7 @@ inline void ShowMonitorActions(std::string_view instance_id,
       }
       // 紧凑时只留方框，悬停补完整标签。
       if (compact && ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("%s", follow_label.c_str());
+        ShowItemTooltip(follow_label, kDescriptionTooltipWrapWidthEpx);
       }
     }
     if (layout.show_overflow) {

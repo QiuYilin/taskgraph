@@ -29,6 +29,16 @@ struct UiTestPeer {
     ui._show_port_type_names = show;
   }
   static ax::NodeEditor::EditorContext* Editor(Ui& ui) { return ui._editor; }
+  static void SelectNodeInCanvas(Ui& ui, tg::Node* node) {
+    ax::NodeEditor::EditorContext* const previous =
+        ax::NodeEditor::GetCurrentEditor();
+    ax::NodeEditor::SetCurrentEditor(ui._editor);
+    ax::NodeEditor::ClearSelection();
+    ax::NodeEditor::SelectNode(ax::NodeEditor::NodeId(node), false);
+    ax::NodeEditor::SetCurrentEditor(previous);
+  }
+  static void ClearNodeSelection(Ui& ui) { ui._focus.ClearNodeSelection(); }
+  static tg::Node* SelectedNode(Ui& ui) { return ui._focus.selected_node(); }
 };
 
 namespace {
@@ -284,6 +294,25 @@ TEST(FlowCanvasPinEdgeTest, PinsHugContentEdgesWithTypeNames) {
     harness.Pump();
   }
   ExpectAllPinsAligned(harness, nodes);
+}
+
+TEST(FlowCanvasSelection, GraphClearDropsCanvasNodeSelection) {
+  FlowCanvasHarness harness;
+  const auto node = harness.AddNode(EdgeTestNode::kTypeId);
+  ASSERT_NE(node, nullptr);
+  for (int frame = 0; frame < kSettleFrames; ++frame) {
+    harness.Pump();
+  }
+
+  UiTestPeer::SelectNodeInCanvas(*harness.ui, node.get());
+  harness.Pump();
+  ASSERT_EQ(UiTestPeer::SelectedNode(*harness.ui), node.get())
+      << "画布选中应写回节点";
+
+  UiTestPeer::ClearNodeSelection(*harness.ui);
+  harness.Pump();
+  EXPECT_EQ(UiTestPeer::SelectedNode(*harness.ui), nullptr)
+      << "清节点选中后画布不能把旧节点写回来";
 }
 
 TEST(FlowCanvasLayoutTest, NodesWithoutPositionsDoNotOverlap) {

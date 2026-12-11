@@ -521,6 +521,7 @@ GraphClipboard Ui::CaptureGraph(GraphModel* graph) const {
     return captured;
   }
   captured.name = graph->graph()->getName();
+  captured.remark = graph->graph()->remark();
   captured.valid = true;
   std::vector<ClipboardSample> samples;
   samples.reserve(graph->graph()->getNodes().size());

@@ -126,6 +126,8 @@ class ImGuiUndoTarget : public ui::UndoTarget {
   WorkbenchFocus* focus = nullptr;
   ax::NodeEditor::EditorContext* editor = nullptr;
   ControlPinRegistry* control_pins = nullptr;
+  // 节点从撤销路径删掉时通知 Ui 丢掉指向它的备注编辑。
+  std::function<void(tg::Node*)> discard_node_remark;
 
   bool AddNode(const ClipboardNode& snapshot) override {
     if (graph != nullptr && graph->isRunning()) {
@@ -182,6 +184,10 @@ class ImGuiUndoTarget : public ui::UndoTarget {
                     raw),
         select_pasted_nodes->end());
     focus->ClearSelectionIfNode(raw);
+    // 节点地址可能被复用，未保存的备注不能再指向它。
+    if (discard_node_remark) {
+      discard_node_remark(raw);
+    }
     controller->markDirty();
     return true;
   }
@@ -474,6 +480,7 @@ class ImGuiProjectUndoTarget : public ui::UndoTarget {
   std::function<bool(const GraphClipboard&)> add_graph;
   std::function<bool(const std::string&)> remove_graph;
   std::function<bool(const std::string&, const std::string&)> rename_graph;
+  std::function<bool(const std::string&, const std::string&)> set_graph_remark;
 
   bool AddNode(const ClipboardNode&) override { return false; }
   bool RemoveNode(const std::string&) override { return false; }
@@ -501,6 +508,12 @@ class ImGuiProjectUndoTarget : public ui::UndoTarget {
   bool RenameGraph(const std::string& from, const std::string& to) override {
     return rename_graph != nullptr ? rename_graph(from, to) : false;
   }
+  bool SetGraphRemark(const std::string& graph,
+                      std::string remark) override {
+    return set_graph_remark != nullptr
+               ? set_graph_remark(graph, std::move(remark))
+               : false;
+  }
 };
 
 /** \brief 属性框激活时记下的旧值；提交时先回旧值再 Push，避免写两次。 */
@@ -519,9 +532,10 @@ struct ImGuiVariableInitialEditState {
   bool active = false;
 };
 
-/** \brief Description 页签备注进入编辑前的旧值；Save 时提交撤销。 */
-struct ImGuiNodeRemarkEditState {
+/** \brief Properties 页签里 Note 折叠节的编辑目标与旧值；Save 时提交撤销。 */
+struct ImGuiRemarkEditState {
   tg::Node* node = nullptr;
+  tg::Graph* graph = nullptr;
   std::string before;
 };
 
@@ -573,6 +587,10 @@ class Ui : public UiBase<Ui> {
     _project_undo_target.rename_graph =
         [this](const std::string& from, const std::string& to) {
           return RenameGraphByName(from, to);
+        };
+    _project_undo_target.set_graph_remark =
+        [this](const std::string& graph, const std::string& remark) {
+          return SetGraphRemarkByName(graph, remark);
         };
   }
 
@@ -724,7 +742,7 @@ class Ui : public UiBase<Ui> {
     SyncSecondarySideBarVisibility();
   }
 
-  // 辅助侧栏是否显示由两个页签的可见性决定；两个都关掉才隐藏整块区域。
+  // 辅助侧栏上下两块；两块都关掉才隐藏整块区域。
   void SyncSecondarySideBarVisibility() {
     const bool visible =
         _parts.properties_visible || _parts.description_visible;
@@ -734,7 +752,7 @@ class Ui : public UiBase<Ui> {
     _parts.secondary_sidebar_visible = visible;
     _workbench_layout_dirty = true;
     _dockable_windows_dirty = true;
-    // 两个页签都关闭时最大化区域没有内容可留。
+    // 两块都关闭时最大化区域没有内容可留。
     if (!visible) {
       ClearMaximizedView();
     }
@@ -781,6 +799,7 @@ class Ui : public UiBase<Ui> {
   void ResetWorkbenchLayout() {
     _primary_sidebar_ratio = 0.0f;
     _secondary_sidebar_ratio = 0.0f;
+    _description_height_ratio = 0.0f;
     _panel_height_ratio = 0.0f;
     // 标记本次重建不要用当前布局覆盖掉刚清掉的比例。
     _reset_split_ratios = true;
@@ -1147,7 +1166,8 @@ class Ui : public UiBase<Ui> {
     }
     // 悬停显示动作说明。
     if (hovered && !action.tooltip.empty()) {
-      ImGui::SetTooltip("%s", tg::ui::Tr(action.tooltip.c_str()));
+      const std::string tooltip = tg::ui::Tr(action.tooltip.c_str());
+      ShowItemTooltip(tooltip, kDescriptionTooltipWrapWidthEpx);
     }
     ImGui::PopID();
     // 只有可用动作才执行命令。
@@ -1283,8 +1303,10 @@ class Ui : public UiBase<Ui> {
     HandleExplorerShortcuts(graphs);
 
     // 页签栏右侧的最大化/还原按钮，盖在原生停靠页签上。
-    const std::string secondary_action_window = SecondarySideBarActionWindow(
-        _parts.properties_visible, _parts.description_visible);
+    // 两块都在时画在上方的 Properties 上；只开 Description 时画在它上面。
+    const std::string secondary_action_window =
+        _parts.properties_visible ? tg::ui::PropertiesWindowName()
+                                  : tg::ui::NodeDescriptionWindowName();
     const std::string output_window = tg::ui::OutputWindowName();
     if (_parts.secondary_sidebar_visible && !secondary_action_window.empty() &&
         _maximized_view != MaximizedView::Output) {
@@ -1414,18 +1436,32 @@ class Ui : public UiBase<Ui> {
     }
   }
 
-  // dockable 回调：辅助侧栏。
-  void DrawSecondarySideBarDockable() {
-    const auto& graphs = _controller.getGraphs();
-    ShowSecondarySideBar(graphs, _frame_selected_node);
+  // 辅助侧栏的图目标：活动页签是图，且没有节点/连线/控制边选中。
+  std::shared_ptr<tg::Graph> InspectorSelectedGraph() const {
+    if (_focus.selected_link() != nullptr ||
+        _focus.selected_control_edge() != nullptr) {
+      return nullptr;
+    }
+    if (_frame_selected_node != nullptr) {
+      return nullptr;
+    }
+    return ActiveEditorGraph();
   }
 
-  // dockable 回调：辅助侧栏的 Description 页签，跟随当前选中节点。
-  // 连线选中优先于节点选中，和属性表一致。
+  // dockable 回调：辅助侧栏（Properties 窗格）。
+  void DrawSecondarySideBarDockable() {
+    const auto& graphs = _controller.getGraphs();
+    ShowSecondarySideBar(graphs, InspectorSelectedGraph(),
+                         _frame_selected_node);
+  }
+
+  // dockable 回调：辅助侧栏下方的 Description 窗格，跟随当前图或节点。
+  // 连线选中优先于节点/图选中，和属性表一致。
   void DrawNodeDescriptionDockable() {
-    ShowNodeDescriptionPanel(_focus.selected_link() != nullptr
-                                 ? nullptr
-                                 : _frame_selected_node);
+    const bool edge_selected = _focus.selected_link() != nullptr ||
+                               _focus.selected_control_edge() != nullptr;
+    ShowNodeDescriptionPanel(edge_selected ? nullptr : InspectorSelectedGraph(),
+                             edge_selected ? nullptr : _frame_selected_node);
   }
 
   // Hello ImGui 启动参数和回调；构造完成后由 UiBase::Run 调用。
@@ -1660,6 +1696,9 @@ class Ui : public UiBase<Ui> {
     target.focus = &_focus;
     target.editor = _editor;
     target.control_pins = &_control_pins;
+    target.discard_node_remark = [this](tg::Node* node) {
+      DiscardNodeRemarkEdit(node);
+    };
     return target;
   }
 
@@ -1775,6 +1814,7 @@ class Ui : public UiBase<Ui> {
       return captured;
     }
     captured.name = graph->getName();
+    captured.remark = graph->remark();
     captured.valid = true;
     std::vector<ClipboardSample> samples;
     samples.reserve(graph->getNodes().size());
@@ -1829,6 +1869,7 @@ class Ui : public UiBase<Ui> {
         clipboard.name.empty() ? NextGraphName(_controller.getGraphs())
                                : clipboard.name;
     auto graph = std::make_shared<tg::Graph>(name);
+    graph->setRemark(clipboard.remark);
     _controller.addGraph(graph);
     ImGuiUndoTarget node_target = MakeUndoTarget(*graph);
     ui::AddNodesCommand command(clipboard.content.nodes, clipboard.content.edges,
@@ -1860,6 +1901,19 @@ class Ui : public UiBase<Ui> {
     for (const auto& graph : _controller.getGraphs()) {
       if (graph != nullptr && graph->getName() == from) {
         graph->setName(to);
+        _controller.markDirty();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // 工程级撤销目标：按名改图备注。
+  bool SetGraphRemarkByName(const std::string& name,
+                            const std::string& remark) {
+    for (const auto& graph : _controller.getGraphs()) {
+      if (graph != nullptr && graph->getName() == name) {
+        graph->setRemark(remark);
         _controller.markDirty();
         return true;
       }
@@ -2071,25 +2125,67 @@ class Ui : public UiBase<Ui> {
              false);
   }
 
+  // 图备注走工程撤销栈，与图的新建/删除/改名同层。
+  void RecordGraphRemarkEdit(tg::Graph& graph, const std::string& before,
+                             const std::string& after) {
+    // 文本没变就不占撤销栈。
+    if (before == after) {
+      return;
+    }
+    graph.setRemark(before);
+    PushProjectUndo(
+        std::make_unique<ui::SetGraphRemarkCommand>(graph.getName(), before,
+                                                    after),
+        false);
+  }
+
+  // 丢掉未保存的 Note 编辑，避免节点释放后地址被复用再写到别的节点。
+  void DiscardRemarkEdit() {
+    _remark_editing = false;
+    _remark_edit_focus = false;
+    _remark_edit = ImGuiRemarkEditState{};
+    _remark_buffer.clear();
+  }
+
+  void DiscardNodeRemarkEdit(tg::Node* node) {
+    // 编辑目标就是被删掉的这个节点时才丢，别的节点的编辑留着。
+    if (node != nullptr && _remark_edit.node == node) {
+      DiscardRemarkEdit();
+    }
+  }
+
+  void DiscardGraphRemarkEdit(tg::Graph* graph) {
+    // 编辑目标就是这张图时才丢。
+    if (graph != nullptr && _remark_edit.graph == graph) {
+      DiscardRemarkEdit();
+    }
+  }
+
   // 保存工程前提交正在编辑的备注，避免 File > Save 漏掉未点 Save 的文本。
-  void CommitNodeRemarkEditIfEditing() {
+  void CommitRemarkEditIfEditing() {
     if (!_remark_editing) {
       return;
     }
-    // 节点可能不在当前图下标，按指针在所有图里找一次。
-    for (const auto& graph : _controller.getGraphs()) {
-      const std::shared_ptr<tg::Node> node =
-          FindNodeInGraph(graph, _remark_edit.node);
-      if (node != nullptr) {
-        RecordNodeRemarkEdit(*graph, node, _remark_edit.before,
-                             _remark_buffer);
-        break;
+    // 目标可能不在当前图下标，按指针在所有图/节点里找一次。
+    if (_remark_edit.graph != nullptr) {
+      for (const auto& graph : _controller.getGraphs()) {
+        if (graph != nullptr && graph.get() == _remark_edit.graph) {
+          RecordGraphRemarkEdit(*graph, _remark_edit.before, _remark_buffer);
+          break;
+        }
+      }
+    } else {
+      for (const auto& graph : _controller.getGraphs()) {
+        const std::shared_ptr<tg::Node> node =
+            FindNodeInGraph(graph, _remark_edit.node);
+        if (node != nullptr) {
+          RecordNodeRemarkEdit(*graph, node, _remark_edit.before,
+                               _remark_buffer);
+          break;
+        }
       }
     }
-    _remark_editing = false;
-    _remark_edit_focus = false;
-    _remark_edit = ImGuiNodeRemarkEditState{};
-    _remark_buffer.clear();
+    DiscardRemarkEdit();
   }
 
   // 切换输入露面：改为属性前记下会被断开的入边，撤销时先露面再连回。
@@ -2474,6 +2570,7 @@ class Ui : public UiBase<Ui> {
   void ShowEditorArea();
   void ShowSecondarySideBar(
       const std::vector<std::shared_ptr<tg::Graph>>& graphs,
+      const std::shared_ptr<tg::Graph>& selected_graph,
       const std::shared_ptr<tg::Node>& selected_node);
   void ShowStatusBar(const ImGuiViewport* viewport,
                      const WorkbenchChrome& chrome, float ui_scale,
@@ -2761,6 +2858,7 @@ class Ui : public UiBase<Ui> {
     }
     tg::Node* const raw = node.get();
     graph->removeNode(node);
+    DiscardNodeRemarkEdit(raw);
     // 节点地址可能被复用，清掉全部 exec 引脚身份。
     _control_pins.Clear();
     _placed_nodes.erase(raw);
@@ -2853,6 +2951,8 @@ class Ui : public UiBase<Ui> {
     if (_focus.CloseEditorAt(editor_index, _controller.getGraphs())) {
       if (closing_graph != nullptr) {
         _undo_stacks.erase(closing_graph);
+        // 关掉图页签后，未保存的图备注编辑一并丢弃。
+        DiscardGraphRemarkEdit(closing_graph);
       }
       PersistSession();
     }
@@ -2942,6 +3042,7 @@ class Ui : public UiBase<Ui> {
       _placed_nodes.erase(node.get());
       // 选中落在这张图的节点上时一起清掉。
       _focus.ClearSelectionIfNode(node.get());
+      DiscardNodeRemarkEdit(node.get());
       if (selected_node != nullptr && selected_node->get() == node.get()) {
         selected_node->reset();
       }
@@ -2950,6 +3051,8 @@ class Ui : public UiBase<Ui> {
     _undo_stacks.erase(graph.get());
     _auto_layout_pending.erase(graph.get());
     _auto_layout_done.erase(graph.get());
+    // 删图时丢弃未保存的图备注编辑。
+    DiscardGraphRemarkEdit(graph.get());
     _controller.removeGraph(graph);
     const auto& graphs_after = _controller.getGraphs();
     _focus.AdjustAfterGraphRemoved(removed_index,
@@ -2988,6 +3091,7 @@ class Ui : public UiBase<Ui> {
     _property_edit = ImGuiPropertyEditState{};
     _node_clipboard = NodeClipboard{};
     _graph_clipboard = GraphClipboard{};
+    DiscardRemarkEdit();
     _select_pasted_nodes.clear();
     _canvas_menu_node = nullptr;
     _canvas_menu_control_edge = nullptr;
@@ -3180,7 +3284,7 @@ class Ui : public UiBase<Ui> {
 
   void SaveCurrentProject() {
     // File > Save 也要提交正在编辑的 Note，不能只保存节点旧值。
-    CommitNodeRemarkEditIfEditing();
+    CommitRemarkEditIfEditing();
     if (!_controller.hasProjectRoot()) {
       BeginProjectPathDialog(ProjectPathAction::SaveAs);
       return;
@@ -3211,7 +3315,7 @@ class Ui : public UiBase<Ui> {
       }
     } else if (_path_action == ProjectPathAction::SaveAs) {
       // 从 File > Save As 进来时也要提交正在编辑的 Note。
-      CommitNodeRemarkEditIfEditing();
+      CommitRemarkEditIfEditing();
       SyncNodePosesFromEditor();
       if (!_controller.saveProjectAs(root, MakePoseGetter())) {
         tg::logError("Save project as failed: {}", root.string());
@@ -3228,8 +3332,10 @@ class Ui : public UiBase<Ui> {
 
   void ShowProjectPathDialog();
 
-  // 辅助侧栏 Description 页签：按当前选中节点的种类查注册表。
-  void ShowNodeDescriptionPanel(const std::shared_ptr<tg::Node>& selected_node);
+  // 辅助侧栏下方的 Description 窗格：节点种类说明 / 图信息块 + Note。
+  void ShowNodeDescriptionPanel(
+      const std::shared_ptr<tg::Graph>& selected_graph,
+      const std::shared_ptr<tg::Node>& selected_node);
 
   tg::Controller& _controller;
   std::unordered_set<tg::Node*> _placed_nodes;
@@ -3257,13 +3363,13 @@ class Ui : public UiBase<Ui> {
   tg::Graph* _variables_graph = nullptr;
   std::unordered_map<std::string, VariableInitialEditor>
       _variable_initial_editors;
-  ImGuiNodeRemarkEditState _remark_edit;
+  ImGuiRemarkEditState _remark_edit;
   bool _remark_editing = false;
   bool _remark_edit_focus = false;
   std::string _remark_buffer;
   // 进程内节点剪贴板。不进系统剪贴板，换工程时丢掉。
   NodeClipboard _node_clipboard;
-  // 进程内图剪贴板（整图：图名 + 节点/边/坐标），与节点剪贴板分开。
+  // 进程内图剪贴板（整图：图名 + 备注 + 节点/边/坐标），与节点剪贴板分开。
   GraphClipboard _graph_clipboard;
   // 粘贴出的节点要等下一帧画进编辑器后再选中。
   std::vector<tg::Node*> _select_pasted_nodes;
@@ -3372,6 +3478,7 @@ class Ui : public UiBase<Ui> {
   MaximizedView _maximized_view = MaximizedView::None;
   float _primary_sidebar_ratio = 0.0f;
   float _secondary_sidebar_ratio = 0.0f;
+  float _description_height_ratio = 0.0f;
   float _panel_height_ratio = 0.0f;
   std::vector<tg::LogRecord> _log_records;
   std::size_t _log_cursor = 0;
