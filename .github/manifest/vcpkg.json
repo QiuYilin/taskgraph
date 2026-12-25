@@ -47,6 +47,12 @@
                 "qt-advanced-docking-system",
                 "portable-file-dialogs"
             ]
+        },
+        "http": {
+            "description": "Build local HTTP command service (Crow)",
+            "dependencies": [
+                { "name": "crow", "version>=": "1.3.5" }
+            ]
         }
     },
     "builtin-baseline": "817892b0ecbc6af994dd6df999c73faf795adbf2"

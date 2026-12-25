@@ -26,6 +26,9 @@ build*
 kilo.json
 .kilo/
 
+# 阶段验收报告，不进 Git
+*_REPORT.md
+
 # 运行时日志，不进 Git
 logs/
 

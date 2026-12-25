@@ -25,10 +25,11 @@
 | 路径 | 目标 | 内容 |
 | --- | --- | --- |
 | `core/` | `taskgraph::Core` | `Controller`、`Graph`、`Node`、节点数据、工程读写和日志；不依赖 UI。 |
+| `core/http/` | `taskgraph::HttpService` | 监听 `127.0.0.1` 的本地 HTTP 服务（`GET /api/health`、`GET /api/node-types`）；`TASKGRAPH_BUILD_HTTP_SERVICE=ON` 时构建。 |
 | `ui/model/` | `taskgraph::UiModel` | 只含头文件、与后端无关的共享状态。 |
 | `ui/imgui/` | `taskgraph::Ui` | 基于 Hello ImGui 的 ImGui 工作台：停靠加 imgui-node-editor 画布。 |
 | `ui/qt/` | `taskgraph::Ui` | Qt 工作台：Qt 6 控件、QtNodes 画布、Qt-Advanced-Docking-System 外壳。 |
-| `examples/` | — | `simple-core`、`simple-ui`（ImGui）、`simple-qt`（Qt）。 |
+| `examples/` | — | `simple-core`、`simple-ui`（ImGui）、`simple-qt`（Qt）、`http-v0`（HTTP，可选）。 |
 | `tests/` | — | `core/`（gtest）、`ui/`（gtest，仅 ImGui）、`qt/`（QtTest）。 |
 
 同一时间只构建一个工作台，由 `TASKGRAPH_UI` 选择。
@@ -59,20 +60,33 @@ vcpkg install imgui[glfw-binding,opengl3-binding,docking-experimental] opengl im
 vcpkg install qtbase qtnodeeditor qt-advanced-docking-system portable-file-dialogs
 ```
 
+`TASKGRAPH_BUILD_HTTP_SERVICE=ON` 另需：
+
+```
+vcpkg install crow:x64-windows
+```
+
 ## 清单模式
 
-使用 [`.github/manifest/vcpkg.json`](.github/manifest/vcpkg.json) 和 [`.github/manifest/vcpkg-configuration.json`](.github/manifest/vcpkg-configuration.json)。`TASKGRAPH_UI` 会加上对应的 `ui-imgui` 或 `ui-qt` 特性；`BUILD_EXAMPLES` 只决定是否构建示例。
+使用 [`.github/manifest/vcpkg.json`](.github/manifest/vcpkg.json) 和 [`.github/manifest/vcpkg-configuration.json`](.github/manifest/vcpkg-configuration.json)。`TASKGRAPH_UI` 会加上对应的 `ui-imgui` 或 `ui-qt` 特性；`TASKGRAPH_BUILD_HTTP_SERVICE=ON` 会加上 `http` 特性（Crow）；`BUILD_EXAMPLES` 只决定是否构建示例。
 
 # 构建
 
-Windows 上用 `CMakePresets.json` 里的 `imgui` / `qt` 配置预设（Visual Studio 2026，vcpkg 在 `C:\vcpkg`），以及 `imgui-debug`、`imgui-release`、`qt-debug`、`qt-release` 构建预设：
+Windows 上用 `CMakePresets.json` 里的 `imgui` / `qt` / `http` 配置预设（Visual Studio 2026，vcpkg 在 `C:\vcpkg`），以及 `imgui-debug`、`imgui-release`、`qt-debug`、`qt-release`、`http-debug`、`http-release` 构建预设：
 
 ```
 cmake --preset imgui
 cmake --build --preset imgui-debug
 ```
 
-Qt 工作台换成 `--preset qt` / `--build --preset qt-debug`。其它平台直接配置：
+Qt 工作台换成 `--preset qt` / `--build --preset qt-debug`。`http` 预设不构建工作台（`TASKGRAPH_UI=none`、`TASKGRAPH_BUILD_HTTP_SERVICE=ON`），用于构建 core + HTTP 示例：
+
+```
+cmake --preset http
+cmake --build --preset http-release --target tg-http-v0
+```
+
+可执行文件在 `out/build/http/bin/Release/tg-http-v0.exe`。其它平台直接配置：
 
 ```
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake -DTASKGRAPH_UI=imgui
@@ -82,7 +96,8 @@ cmake --build build --config Release
 | 选项 | 取值 | 默认 | 含义 |
 | --- | --- | --- | --- |
 | `TASKGRAPH_UI` | `imgui`、`qt`、`none` | `imgui` | 工作台后端；`none` 只构建 core。 |
-| `BUILD_EXAMPLES` | `ON` / `OFF` | `ON` | 构建 `simple-core` 和对应的 `simple-ui` 或 `simple-qt`。 |
+| `TASKGRAPH_BUILD_HTTP_SERVICE` | `ON` / `OFF` | `OFF` | 构建本地 HTTP 服务（`taskgraph::HttpService`）和 `tg-http-v0`；`ON` 需要 Crow（vcpkg 特性 `http`）。 |
+| `BUILD_EXAMPLES` | `ON` / `OFF` | `ON` | 构建 `simple-core`、对应的 `simple-ui` 或 `simple-qt`，开启 HTTP 时还构建 `tg-http-v0`。 |
 | `BUILD_TESTING` | `ON` / `OFF` | `ON` | 构建与后端匹配的测试。 |
 | `TASKGRAPH_BUILD_DOCS` | `ON` / `OFF` | `OFF` | 增加 `doc` 目标；`ON` 时必须有 Doxygen，找不到会直接配置失败。 |
 
@@ -143,6 +158,18 @@ int main() {
     return 0;
 }
 ```
+
+## core + http（V0）
+
+开启 `TASKGRAPH_BUILD_HTTP_SERVICE=ON` 后，`tg-http-v0` 在 `127.0.0.1:<port>`（默认 `8787`）提供只读节点类型接口。启动后用 curl 查询：
+
+```powershell
+.\out\build\http\bin\Release\tg-http-v0.exe --port 8787
+curl.exe -sS -i http://127.0.0.1:8787/api/health
+curl.exe -sS -i http://127.0.0.1:8787/api/node-types
+```
+
+`GET /api/health` 返回 `{"ok":true}`；`GET /api/node-types` 返回 `{"nodeTypes":[{"typeId":"...","caption":"...","category":"..."}]}`。V0 服务只监听 `127.0.0.1`，不做鉴权、HTTPS、CORS、静态文件、项目读写或 `POST /api/run`。
 
 ## core + ui
 

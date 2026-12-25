@@ -25,10 +25,11 @@ Details: [UI](docs/ui.md), [logging](docs/logging.md), [node descriptions and la
 | Path | Target | Contents |
 | --- | --- | --- |
 | `core/` | `taskgraph::Core` | `Controller`, `Graph`, `Node`, node data, project I/O and logging; no UI dependencies. |
+| `core/http/` | `taskgraph::HttpService` | Local HTTP service on `127.0.0.1` (`GET /api/health`, `GET /api/node-types`); built when `TASKGRAPH_BUILD_HTTP_SERVICE=ON`. |
 | `ui/model/` | `taskgraph::UiModel` | Header-only, backend-neutral state shared by both workbenches. |
 | `ui/imgui/` | `taskgraph::Ui` | ImGui workbench on Hello ImGui: docking plus an imgui-node-editor canvas. |
 | `ui/qt/` | `taskgraph::Ui` | Qt workbench: Qt 6 widgets, a QtNodes canvas, and a Qt-Advanced-Docking-System shell. |
-| `examples/` | — | `simple-core`, `simple-ui` (ImGui), `simple-qt` (Qt). |
+| `examples/` | — | `simple-core`, `simple-ui` (ImGui), `simple-qt` (Qt), `http-v0` (HTTP, optional). |
 | `tests/` | — | `core/` (gtest), `ui/` (gtest, ImGui only), `qt/` (QtTest). |
 
 Only one workbench is built at a time; `TASKGRAPH_UI` selects it.
@@ -59,20 +60,33 @@ vcpkg install imgui[glfw-binding,opengl3-binding,docking-experimental] opengl im
 vcpkg install qtbase qtnodeeditor qt-advanced-docking-system portable-file-dialogs
 ```
 
+`TASKGRAPH_BUILD_HTTP_SERVICE=ON` additionally needs:
+
+```
+vcpkg install crow:x64-windows
+```
+
 ## Manifest mode
 
-Use [`.github/manifest/vcpkg.json`](.github/manifest/vcpkg.json) and [`.github/manifest/vcpkg-configuration.json`](.github/manifest/vcpkg-configuration.json). `TASKGRAPH_UI` adds the matching `ui-imgui` or `ui-qt` vcpkg feature; `BUILD_EXAMPLES` only controls whether the examples are built.
+Use [`.github/manifest/vcpkg.json`](.github/manifest/vcpkg.json) and [`.github/manifest/vcpkg-configuration.json`](.github/manifest/vcpkg-configuration.json). `TASKGRAPH_UI` adds the matching `ui-imgui` or `ui-qt` vcpkg feature; `TASKGRAPH_BUILD_HTTP_SERVICE=ON` adds the `http` feature (Crow); `BUILD_EXAMPLES` only controls whether the examples are built.
 
 # Build
 
-On Windows, `CMakePresets.json` provides `imgui` and `qt` configure presets (Visual Studio 2026, vcpkg at `C:\vcpkg`) plus `imgui-debug`, `imgui-release`, `qt-debug` and `qt-release` build presets:
+On Windows, `CMakePresets.json` provides `imgui`, `qt` and `http` configure presets (Visual Studio 2026, vcpkg at `C:\vcpkg`) plus `imgui-debug`, `imgui-release`, `qt-debug`, `qt-release`, `http-debug` and `http-release` build presets:
 
 ```
 cmake --preset imgui
 cmake --build --preset imgui-debug
 ```
 
-Use `--preset qt` / `--build --preset qt-debug` for the Qt workbench. Elsewhere, configure directly:
+Use `--preset qt` / `--build --preset qt-debug` for the Qt workbench. The `http` preset builds the core + HTTP example without a workbench (`TASKGRAPH_UI=none`, `TASKGRAPH_BUILD_HTTP_SERVICE=ON`):
+
+```
+cmake --preset http
+cmake --build --preset http-release --target tg-http-v0
+```
+
+The executable is `out/build/http/bin/Release/tg-http-v0.exe`. Elsewhere, configure directly:
 
 ```
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake -DTASKGRAPH_UI=imgui
@@ -82,7 +96,8 @@ cmake --build build --config Release
 | Option | Values | Default | Meaning |
 | --- | --- | --- | --- |
 | `TASKGRAPH_UI` | `imgui`, `qt`, `none` | `imgui` | Workbench backend; `none` builds core only. |
-| `BUILD_EXAMPLES` | `ON` / `OFF` | `ON` | Build `simple-core` and the matching `simple-ui` or `simple-qt`. |
+| `TASKGRAPH_BUILD_HTTP_SERVICE` | `ON` / `OFF` | `OFF` | Build the local HTTP service (`taskgraph::HttpService`) and `tg-http-v0`; `ON` needs Crow (vcpkg feature `http`). |
+| `BUILD_EXAMPLES` | `ON` / `OFF` | `ON` | Build `simple-core`, the matching `simple-ui` or `simple-qt`, and `tg-http-v0` when HTTP is enabled. |
 | `BUILD_TESTING` | `ON` / `OFF` | `ON` | Build the tests that match the backend. |
 | `TASKGRAPH_BUILD_DOCS` | `ON` / `OFF` | `OFF` | Add the `doc` target; `ON` requires Doxygen and fails configure without it. |
 
@@ -143,6 +158,18 @@ int main() {
     return 0;
 }
 ```
+
+## core + http (V0)
+
+With `TASKGRAPH_BUILD_HTTP_SERVICE=ON`, `tg-http-v0` serves read-only node type information on `127.0.0.1:<port>` (default `8787`). Run it, then query with curl:
+
+```powershell
+.\out\build\http\bin\Release\tg-http-v0.exe --port 8787
+curl.exe -sS -i http://127.0.0.1:8787/api/health
+curl.exe -sS -i http://127.0.0.1:8787/api/node-types
+```
+
+`GET /api/health` returns `{"ok":true}`; `GET /api/node-types` returns `{"nodeTypes":[{"typeId":"...","caption":"...","category":"..."}]}`. The V0 service only listens on `127.0.0.1` and has no authentication, HTTPS, CORS, static files, project I/O, or `POST /api/run`.
 
 ## core + ui
 

@@ -16,6 +16,11 @@ elseif(TASKGRAPH_UI STREQUAL "qt")
   list(APPEND VCPKG_MANIFEST_FEATURES "ui-qt")
 endif()
 
+option(TASKGRAPH_BUILD_HTTP_SERVICE "Build local HTTP command service" OFF)
+if(TASKGRAPH_BUILD_HTTP_SERVICE)
+  list(APPEND VCPKG_MANIFEST_FEATURES "http")
+endif()
+
 # 单配置生成器不指定构建类型时，安装导出会缺具体配置；本地要 Debug 就自己传。
 if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type")
@@ -64,6 +69,10 @@ install(FILES
 include(CTest)
 
 add_subdirectory(core)
+
+if(TASKGRAPH_BUILD_HTTP_SERVICE)
+  add_subdirectory(core/http)
+endif()
 
 # Ui 资源复制助手：examples 先于 ui 加入，函数必须在这里先可见。
 if(NOT COMMAND taskgraph_ui_copy_assets)
